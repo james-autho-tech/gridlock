@@ -101,7 +101,8 @@ def engine(tmp_path, monkeypatch):
     g.degradation = 0.01
     g.cfg = types.SimpleNamespace(efficiency=0.9)
     # Heat pump COP bookkeeping (initialize() sets these on a real install).
-    g._cop_ledger = {}
+    from core import cop_report as core_cop
+    g._cop_ledger = core_cop.clean_ledger({})
     g._cop_tick_at = None
     g._cop_calibrated_day = None
     return g, gridlock
@@ -870,9 +871,7 @@ def test_hot_water_runs_switch_silent_mode_on_and_back_off(engine):
     assert ("switch/turn_off", {"target": {"entity_id": q}}) in g.calls
 
 
-def test_a_measured_heating_run_calibrates_the_cop_factor(engine):
-    g, _ = engine
-    _seed_house(g)
+def _measured_heating_run(g):
     from datetime import timedelta
     st = g.states
     def set_running(on):
@@ -891,8 +890,26 @@ def test_a_measured_heating_run_calibrates_the_cop_factor(engine):
     runs = g.thermal_learning_state["House"]["cop_runs"]
     assert len(runs) == 1 and runs[0]["mode"] == "heating"
     assert 3.5 < runs[0]["cop"] < 3.9          # 5.58 kW / 1.51 kW = 3.70
-    house = {z["name"]: z for z in g.published["sensor.gridlock_gridwarm"]["attributes"]["zones"]}["House"]
+    return {z["name"]: z for z in g.published["sensor.gridlock_gridwarm"]["attributes"]["zones"]}["House"]
+
+
+def test_a_measured_heating_run_calibrates_the_cop_factor_without_counters(engine):
+    g, _ = engine
+    _seed_house(g)
+    with open(g._dashboard_path("gridwarm_settings.json"), "w") as f:
+        json.dump({"heat_counter_entity": "", "elec_counter_entity": ""}, f)
+    house = _measured_heating_run(g)
     assert house["learned_cop_eta"] != 0.45      # calibrated away from the default
+    assert any("measured heating run" in e["state"] for e in g.decision_log)
+
+
+def test_with_the_units_counters_one_run_doesnt_move_the_cop_factor(engine):
+    # The counters' daily totals calibrate it instead (v3.79.0): one run's
+    # whole-amp current reading is too rough to steer the model by.
+    g, _ = engine
+    _seed_house(g)
+    house = _measured_heating_run(g)
+    assert house["learned_cop_eta"] == 0.45
     assert any("measured heating run" in e["state"] for e in g.decision_log)
 
 
@@ -1182,7 +1199,10 @@ def test_the_battery_plan_gets_the_full_nightly_hot_water_fill(engine):
     _seed_house(g)
     _seed_tank(g)
     with open(g._dashboard_path("gridwarm_settings.json"), "w") as f:
-        json.dump({"hot_water": {"legionella_enabled": False}}, f)        # once a night, 53 °C fill
+        # Once a night, 53 °C fill. No ready-by: with one, a drawn-down tank
+        # gets a daytime top-up to the setpoint first (v3.76.0), which is a
+        # different test.
+        json.dump({"hot_water": {"legionella_enabled": False, "ready_by_times": []}}, f)
     g.states["number.loft_heatpump_controller_set_dhw_tank_temperature_t5s"]["state"] = "45.0"
     g.states["sensor.loft_heatpump_controller_water_tank_temperature_t5"]["state"] = "31.0"
     g._publish_thermal_forecast(g.get_now())
@@ -1424,3 +1444,23 @@ def test_plan_dispatch_cut_to_the_cars_need_and_sessions_costed(engine):
     assert abs(done[0]["cost_gbp"] - done[0]["kwh"] * 0.0666) < 1e-4
     stats = g._ev_session_stats("car", now + timedelta(minutes=12))
     assert stats["last_kwh"] == 1.2 and stats["last_p_per_mile"] > 0
+
+
+def test_a_trial_value_runs_on_the_zone_but_the_form_keeps_the_saved_value(engine):
+    g, _ = engine
+    _seed_house(g, room_temp="18.5")
+    with open(g._dashboard_path("gridwarm_settings.json"), "w") as f:
+        json.dump({"recovery_flow_cap": 32}, f)
+    g._publish_thermal_forecast(g.get_now())
+    g._tuning_state = {"trial": {"key": "recovery_flow_cap", "label": "Recovery flow cap", "unit": "°C",
+                                 "metric": "heating_cop", "baseline": 32.0, "candidate": 30.0,
+                                 "started": g.get_now().isoformat(), "arm": "candidate",
+                                 "block_start": g.get_now().isoformat(),
+                                 "block_end": "2099-01-01T12:00:00+00:00", "blocks": []},
+                       "lessons": [], "knobs": {}, "next_index": 0}
+    zones, settings = g._ui_space_heating_zone()
+    house = next(z for z in zones if not z.get("is_tank"))
+    assert house["recovery"]["flow_cap"] == 30.0
+    assert settings["recovery_flow_cap"] == 32.0
+    attrs = g.published["sensor.gridlock_gridwarm"]["attributes"]
+    assert "tuning" in attrs

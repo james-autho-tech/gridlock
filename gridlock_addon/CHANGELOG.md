@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.87.0 - 2026-12-06
+
+### GridWarm
+- Learning by trial: one setting at a time tried a step lower (recovery flow cap, hot water night target), alternating with the old value in 4-day blocks that switch at noon
+- Scored on the heat pump's own counters, weather adjusted; kept only if at least 2% better over 2 to 3 pairs of blocks and the house and tank stayed comfortable
+- Stops early and goes back if the house stays below its band for an hour or the tank falls below 38°C; a hand change or switching trials off cancels
+- Trials and lessons learnt card on the GridWarm tab; phone notification when a trial starts, a change is kept or rejected, or a trial stops; settings under the GridWarm form (off by default)
+
+### Tests
+- Engine fixture starts the COP ledger the way the engine does (two COP tests were failing on a bare ledger)
+- COP calibration test covers both cases: a run calibrates without the unit's counters, the counters' daily totals do with them
+- Night fill test runs without a ready-by (a drawn-down tank otherwise gets a daytime top-up first, by design since 3.76.0)
+
 ## 3.86.0 - 2026-12-06
 
 ### GridWarm
