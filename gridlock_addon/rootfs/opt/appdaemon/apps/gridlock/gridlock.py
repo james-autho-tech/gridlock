@@ -6596,8 +6596,8 @@ class GridLock(hass.Hass):
         point (tuning_tank_min, 12°C) is below normal use, near cold mains:
         the tank really emptied. Only 06:00-22:00: a low tank late in the
         evening is fine, the night run refills it before morning. And only
-        if fewer than 3 draws (showers, baths: core_tuning.update_draws)
-        came out of it since it was last heated: low after the day's
+        if fewer than 3 showers (core_tuning.update_draws; two back to back
+        count as two) came out of it since it was last heated: low after the day's
         showers is the tank doing its job."""
         t = self._tuning_state.get("trial")
         if not t or t.get("arm") != "candidate":
@@ -6612,7 +6612,7 @@ class GridLock(hass.Hass):
                 if zone.get("is_tank") and result.get("current_temp") is not None:
                     if result["current_temp"] < settings["tuning_tank_min"]:
                         return (f"the hot water tank reading fell to {result['current_temp']:.0f}°C after "
-                                f"{draws} draw{'s' if draws != 1 else ''} since it was last heated")
+                                f"{draws} shower{'s' if draws != 1 else ''} since it was last heated")
             return None
         for zone, result in pairs:
             if zone.get("is_tank") or zone.get("source") != "dashboard":

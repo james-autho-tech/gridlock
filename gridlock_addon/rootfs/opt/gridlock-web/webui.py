@@ -3607,17 +3607,18 @@ function renderHotWaterDraws(h) {
   if (!h || !h.kept) return '';
   const typical = h.typical_drop_c;
   const rows = (h.draws || []).map(r => {
-    const big = r.vs_typical && r.vs_typical >= 1.5;
+    const big = r.showers >= 2;
     const when = new Date(r.start * 1000).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
     return `<tr><td style="padding:3px 10px 3px 0">${esc(when)}</td>
       <td style="padding:3px 10px 3px 0;${big ? 'color:var(--amber);font-weight:600' : ''}">${r.drop_c}°C</td>
       <td style="padding:3px 10px 3px 0">${r.minutes} min</td>
-      <td style="padding:3px 10px 3px 0;color:var(--dim)">${r.from_c} to ${r.to_c}°C${r.vs_typical ? ` (${r.vs_typical}x typical)` : ''}</td></tr>`;
+      <td style="padding:3px 10px 3px 0">${r.showers >= 2 ? `probably ${r.showers} showers` : '1 shower'}</td>
+      <td style="padding:3px 10px 3px 0;color:var(--dim)">${r.from_c} to ${r.to_c}°C</td></tr>`;
   }).join('');
   return `<div class="gl-sh-section">
     <div class="gl-sh-title">Hot water draws</div>
-    <div class="gl-sub" style="margin:0 0 8px">Showers and baths, from how fast the tank reading falls. A bigger, longer drop is more hot water.${typical ? ` Typical draw here: ${typical}°C (over the last ${h.kept_days} days, ${h.kept} draws).` : ''} ${h.count_since_heated} since the tank was last heated.</div>
-    ${rows ? `<table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="color:var(--dim)"><td>Started</td><td>Drop</td><td>Took</td><td>Reading</td></tr>${rows}</table>` : '<div class="gl-sub">None in the last 2 days.</div>'}
+    <div class="gl-sub" style="margin:0 0 8px">Showers and baths, from how fast the tank reading falls. A bigger, longer drop is more hot water; one about twice the usual size is probably two showers back to back. One shower here: about ${typical}°C${h.learnt ? ` (from the last ${h.kept_days} days, ${h.kept} draws)` : ' (a starting guess until 5 draws are seen)'}. ${h.count_since_heated} shower${h.count_since_heated === 1 ? '' : 's'} since the tank was last heated.</div>
+    ${rows ? `<table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="color:var(--dim)"><td>Started</td><td>Drop</td><td>Took</td><td>Was</td><td>Reading</td></tr>${rows}</table>` : '<div class="gl-sub">None in the last 2 days.</div>'}
   </div>`;
 }
 

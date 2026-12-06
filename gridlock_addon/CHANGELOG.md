@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.88.1 - 2026-12-06
+
+### GridWarm
+- Hot water draws: a draw about twice one shower's usual fall counts as two showers back to back (one shower learnt from the last 14 days, 12°C until 5 draws are seen); the list shows "probably 2 showers"
+- A hot water trial's low-tank check counts showers, not draws
+
 ## 3.88.0 - 2026-12-06
 
 ### GridWarm
