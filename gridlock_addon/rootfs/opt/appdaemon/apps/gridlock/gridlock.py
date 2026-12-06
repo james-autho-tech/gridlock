@@ -6590,16 +6590,21 @@ class GridLock(hass.Hass):
 
     def _tuning_guard(self, now, settings, pairs):
         """Why the running trial's candidate is making things too cold, or
-        None. Only a heating setting is watched (the house). A hot water
-        setting isn't: the tank sensor drops to 15-25°C every day while the
-        showers stay hot, so it can't say the water is running short; a
-        hand change of the target ends the trial instead."""
+        None. Only the thing the trial changes is watched: the house for a
+        heating setting, the tank for a hot water one. The tank sensor
+        drops to 15-25°C every day while the showers stay hot, so its stop
+        point (tuning_tank_min, 12°C) is below normal use, near cold mains:
+        the tank really emptied."""
         t = self._tuning_state.get("trial")
         if not t or t.get("arm") != "candidate":
             self._tuning_below_since = None
             return None
         local = now.astimezone(self._local_tz())
         if t.get("metric") == "dhw_elec":
+            for zone, result in pairs:
+                if zone.get("is_tank") and result.get("current_temp") is not None:
+                    if result["current_temp"] < settings["tuning_tank_min"]:
+                        return f"the hot water tank reading fell to {result['current_temp']:.0f}°C"
             return None
         for zone, result in pairs:
             if zone.get("is_tank") or zone.get("source") != "dashboard":

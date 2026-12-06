@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.87.2 - 2026-12-06
+
+### GridWarm
+- Hot water trials stop again if the tank reads below 12°C (near cold mains: the tank really emptied); normal use reads 15-25°C with the showers still hot. Setting back on the GridWarm form
+
 ## 3.87.1 - 2026-12-06
 
 ### GridWarm
