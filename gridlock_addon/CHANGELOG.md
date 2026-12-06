@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.90.0 - 2026-12-06
+
+### GridWarm
+- Heating plan anchored to the last hour's average heat delivered, not this minute's: runs were planned about 4°C hotter than needed because the unit cycles at its minimum output
+- Radiator output priced against the room as it is, not the night setback target
+- Legionella cycle starts only in the night run when hot water is night only, never in a daytime top-up
+- Gentle recovery ends 0.2°C above the floor, so it can't flick on and off
+- Safety override stays within the flow cap
+- COP counters reading at the model's limit are ignored rather than pinning efficiency at 0.8
+
+### Efficiency
+- GridLock's own work mode writes no longer trigger a second full run
+- Tariff comparison worked out every 30 min instead of every few minutes
+- Unused plan_html and compare_html attributes dropped; per-zone forecast data only where it's charted
+- State files written atomically; COP ledger saved every 30 min and on shutdown
+- Dashboard stops polling while its tab is hidden
+
 ## 3.89.1 - 2026-12-06
 
 ### GridWarm

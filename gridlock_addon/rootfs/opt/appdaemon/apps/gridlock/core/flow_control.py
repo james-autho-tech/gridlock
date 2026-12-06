@@ -447,7 +447,9 @@ def recovery_cap(state, temp, floor, *, flow_max, cap=32.0, safety_min_temp=None
         return None, state, None
     if safety_min_temp is not None and temp < safety_min_temp:
         return None, None, ("safety" if state else None)
-    if temp >= floor:
+    # Ends 0.2°C above the floor, so a house sitting on it doesn't flick
+    # in and out of recovery every few minutes.
+    if temp >= floor + (0.2 if state else 0.0):
         return None, None, ("end" if state else None)
     cap = min(flow_max, cap)
     return cap, {"cap": cap}, (None if state else "start")

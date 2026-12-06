@@ -261,7 +261,9 @@ def test_recovery_caps_at_the_setting_until_back_in_the_band():
     for temp in (19.0, 19.02, 19.05, 19.1):
         cap, st, ev = _rec(st, temp)
         assert (cap, ev) == (32.0, None)
-    assert _rec(st, 19.5) == (None, None, "end")
+    # Back at the floor isn't enough: it ends 0.2 above, so it can't flicker.
+    assert _rec(st, 19.5)[2] is None
+    assert _rec(st, 19.7) == (None, None, "end")
 
 
 def test_recovery_follows_a_changed_setting_straight_away():

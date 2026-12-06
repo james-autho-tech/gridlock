@@ -1459,3 +1459,16 @@ def test_a_shower_on_the_tank_reading_is_counted_and_published(engine):
     draws = g.published["sensor.gridlock_gridwarm"]["attributes"]["hot_water_draws"]
     assert draws["count_since_heated"] == 1
     assert draws["draws"][0]["drop_c"] == 12.0 and draws["draws"][0]["showers"] == 1
+
+
+def test_legionella_waits_for_the_night_run_when_hot_water_is_night_only(engine):
+    g, _ = engine
+    _seed_house(g)
+    _seed_tank(g)
+    g.states["binary_sensor.loft_heatpump_controller_load_output_electric_heater_tbh"] = {"state": "off", "attributes": {}}
+    with open(g._dashboard_path("gridwarm_settings.json"), "w") as f:
+        json.dump({"hot_water": {"night_only": True}}, f)
+    # 08:00 local: due, but a daytime window (top-up or not) never starts it.
+    g._publish_thermal_forecast(g.get_now())
+    hw = {z["name"]: z for z in g.published["sensor.gridlock_gridwarm"]["attributes"]["zones"]}["Hot water"]
+    assert hw["dhw"]["legionella"]["phase"] == "due"

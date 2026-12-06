@@ -573,7 +573,6 @@ def build_status():
         "export_p": as_float(exp) * 100,
         "state": status.get("state", "unknown"),
         "reason": status_attrs.get("reason") or "—",
-        "plan_html": status_attrs.get("plan_html") or "",
         "plan_summary": forecast.get("attributes", {}).get("plan_summary") or "",
         "plan_cost_24h": forecast.get("attributes", {}).get("plan_cost_24h", 0),
         "plan_table": forecast.get("attributes", {}).get("plan_table") or {"columns": [], "rows": []},
@@ -4362,7 +4361,9 @@ async function refresh() {
   selectTab(currentTab);
 }
 refresh();
-setInterval(refresh, 30000);
+// No polling while the tab is hidden; catch up as soon as it's shown.
+setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 </script>
 </body></html>
 """

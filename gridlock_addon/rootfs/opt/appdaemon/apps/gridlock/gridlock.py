@@ -159,6 +159,9 @@ def _never_zero_deep(obj):
     return obj
 
 
+ETA_PINNED = 0.79   # a learnt COP factor at the model's 0.8 cap: counters reading high, not used
+
+
 class GridLock(hass.Hass):
 
     def set_state(self, entity_id, *args, **kwargs):
@@ -982,7 +985,7 @@ class GridLock(hass.Hass):
         # scheduled tick — apply()'s existing write-dedup then re-asserts
         # the correct mode straight away if it's actually wrong.
         if self.entity_exists(self.ent_mode):
-            self.listen_state(self.on_trigger, self.ent_mode)
+            self.listen_state(self._on_mode_entity, self.ent_mode)
         # Web UI's segmented mode control — re-plan immediately on change
         # rather than waiting for the next scheduled tick, so clicking
         # ECO/BALANCED/MAX PROFIT feels instant.
@@ -1089,10 +1092,20 @@ class GridLock(hass.Hass):
         except (OSError, ValueError):
             return default
 
+    def terminate(self):
+        """The COP ledger is saved every 30 min; keep the rest on a restart."""
+        if getattr(self, "_cop_ledger", None) is not None:
+            self._save_json("cop_ledger.json", self._cop_ledger)
+
     def _save_json(self, filename, data):
+        """Written to a temp file and swapped in, so a power cut mid-write
+        leaves the old file rather than an empty one (which _load_json would
+        quietly replace with defaults, losing what was learnt)."""
+        path = self._state_path(filename)
         try:
-            with open(self._state_path(filename), "w") as f:
+            with open(path + ".tmp", "w") as f:
                 json.dump(data, f)
+            os.replace(path + ".tmp", path)
         except OSError:
             pass
 
@@ -3804,7 +3817,6 @@ class GridLock(hass.Hass):
         ev_charge_hours, ev_high_price_notify_p = self._ev_schedule_settings()
         self.set_state("sensor.gridlock_tariff_compare", state=rows[0][0],
                        attributes={"friendly_name": "GridLock Tariff Compare",
-                                   "compare_html": html,
                                    "results": [{"name": n, "cost": c, "is_live": is_live,
                                                  "cost_per_day": round(c / h * 24, 2), **rate_info}
                                                for n, c, is_live, rate_info, h in rows],
@@ -4015,7 +4027,10 @@ class GridLock(hass.Hass):
             params.thermal_mass_wh_per_c = saved["thermal_mass_wh_per_c"]
         if saved.get("emitter_w_at_dt50") is not None:
             zone["emitter_rated_w_at_dt50"] = saved["emitter_w_at_dt50"]
-        if saved.get("cop_eta") is not None:
+        # A learnt factor at the 0.8 cap came from counters reading high
+        # (before 3.90.0 an unusable reading was taken as 0.8): the
+        # configured one is nearer the truth.
+        if saved.get("cop_eta") is not None and saved["cop_eta"] < ETA_PINNED:
             zone["cop_eta"] = saved["cop_eta"]
         if saved.get("min_output_w") is not None:
             params.heat_min_power = saved["min_output_w"]
@@ -4132,7 +4147,11 @@ class GridLock(hass.Hass):
             price_p = None
         if core_cop.add_reading(self._cop_ledger, now.astimezone(self._local_tz()), heat, elec, mode,
                                 outdoor, hp.get("flow_temp"), price_p):
-            self._save_json("cop_ledger.json", self._cop_ledger)
+            # ~200 KB: every 30 min (and on stop, terminate()), not every tick.
+            saved = getattr(self, "_cop_saved_at", None)
+            if saved is None or now - saved >= timedelta(minutes=30) or now < saved:
+                self._cop_saved_at = now
+                self._save_json("cop_ledger.json", self._cop_ledger)
         self._cop_calibrate(zone, now)
 
     def _cop_calibrate(self, zone, now):
@@ -4154,10 +4173,15 @@ class GridLock(hass.Hass):
                 continue
             cop, flow, outdoor, _ = pooled
             eta = core_flow.implied_eta(cop, flow, outdoor)
-            eta = 0.8 if eta is None and cop > 0 else eta
-            if eta is None:
+            if eta is None or eta > 0.8:
+                # Beyond what an air-source unit does: the counters read high
+                # (this unit's say COP 6-7). Taking that as "the best
+                # possible" pinned the model at 0.8, which made the plan's
+                # smoothing and comfort costs outweigh the electricity.
+                notes.append(f"{'heating' if mode == 'heating' else 'hot water'} COP {cop:.1f} "
+                             f"is beyond what the model allows: not used")
                 continue
-            eta = min(0.8, max(0.2, eta))
+            eta = max(0.2, eta)
             if mode == "heating":
                 zone["cop_eta"] = round(core_flow.blend(zone["cop_eta"], eta, alpha=0.5), 3)
                 learn["cop_eta"] = zone["cop_eta"]
@@ -4538,7 +4562,8 @@ class GridLock(hass.Hass):
         hyst = (self.get_float_state(d["start_hysteresis_entity"], 2.0)
                 if d.get("start_hysteresis_entity") else 2.0)
         # Measured hot water runs calibrate this zone's COP factor.
-        d = dict(d, cop_eta=self.thermal_learning_state.get(zone["name"], {}).get("dhw_cop_eta") or d["cop_eta"])
+        learnt_dhw_eta = self.thermal_learning_state.get(zone["name"], {}).get("dhw_cop_eta")
+        d = dict(d, cop_eta=learnt_dhw_eta if learnt_dhw_eta and learnt_dhw_eta < ETA_PINNED else d["cop_eta"])
         run_slots = core_dhw.run_slots_needed(d["run_minutes"], SLOT_MIN)
         state = self._thermal_control_state.setdefault(
             zone["name"], {"off_since": None, "last_commanded": None, "rejected": False,
@@ -4823,7 +4848,12 @@ class GridLock(hass.Hass):
         lg_changed = False
         controllable = (self.get_state(self.ent_gridwarm_mode) == "active"
                         and self.get_state(self._thermal_pause_helper(zone["name"])) != "off")
-        if lg_cfg.get("enabled") and lg_due and not lg.get("phase") and committed and controllable:
+        # Only in a night run: a daytime top-up is small and on day rates,
+        # and pushing it to 60°C made it the dearest heat of the day.
+        lg_night = (not night_only or not d.get("night_window") or core_dhw.night_mask(
+            self._slot_floor(now).astimezone(), 1, d.get("night_window"), SLOT_MIN)[0])
+        if (lg_cfg.get("enabled") and lg_due and not lg.get("phase") and committed
+                and not committed.get("top_up") and lg_night and controllable):
             lg.update({"phase": "heating", "started": now.isoformat(), "hold_start": None,
                        "orig_setpoint": (setpoint if setpoint < lg_cfg["temp"] - 0.5
                                          else lg.get("orig_setpoint") or 53.0),
@@ -5040,8 +5070,12 @@ class GridLock(hass.Hass):
         # warms the house efficiently instead of flat out.
         fmax = zone.get("flow_max_eff") or zone["flow_max"]
         max_w = params.heat_max_power or 7000.0
+        # Radiator output depends on the room as it is: during the night
+        # setback the target drops to 16°C while the room stays near 19-20,
+        # and pricing heat against 16 over-stated what a flow delivers.
+        room = [max(t, internal_temp) for t in tgt]
         low_w = min(max_w, core_flow.emitter_output_w(
-            zone["flow_min"] - zone["water_dt"] / 2.0, tgt[0] if tgt else internal_temp, emitter))
+            zone["flow_min"] - zone["water_dt"] / 2.0, internal_temp, emitter))
         cop_low = [core_flow.cop_estimate(zone["flow_min"], e, eta) for e in ext]
         cop_high = [core_flow.cop_estimate(fmax, e, eta) for e in ext]
         # Slots where the tank's run is booked: the unit can't heat the house.
@@ -5052,12 +5086,21 @@ class GridLock(hass.Hass):
             s1 = s0 + timedelta(minutes=SLOT_MIN)
             if any(ws < s1 and we > s0 for ws, we in getattr(self, "_dhw_busy", []) or []):
                 blocked.append(i)
-        segment_curve = [core_flow.heat_segments(tgt[i], ext[i], emitter, eta, zone["flow_min"],
+        segment_curve = [core_flow.heat_segments(room[i], ext[i], emitter, eta, zone["flow_min"],
                                                  fmax, zone["water_dt"], 5.0, max_w)
                          for i in range(len(ext))]
         hp = self._hp_live(zone)
-        delivering_kwh = ((hp["thermal_kw"] or 0.0) * slot_hours
-                          if self._thermal_heating_on(zone) else 0.0)
+        # The plan's first slot is tied (by its smoothing cost) to what's being
+        # delivered. The unit runs and rests at its ~5 kW minimum, so this
+        # instant's output says "2.7 kWh" mid-run and "0" mid-rest; anchoring
+        # to that kept every run planned ~4°C hotter than needed. The last
+        # hour's average is what the house is actually getting.
+        if not hasattr(self, "_delivered_hist"):
+            self._delivered_hist = {}
+        hist = self._delivered_hist.setdefault(zone["name"], [])
+        hist.append((now, (hp["thermal_kw"] or 0.0) if self._thermal_heating_on(zone) else 0.0))
+        hist[:] = [(t, kw) for t, kw in hist if timedelta(0) <= now - t <= timedelta(minutes=60)]
+        delivering_kwh = sum(kw for _, kw in hist) / len(hist) * slot_hours
         pv_kw = getattr(self, "_thermal_pv_kw", None) or []
         gain_curve = [pv_kw[j] * zone.get("solar_gain_w_per_kw_pv", 0.0) if j < len(pv_kw) else 0.0
                       for j in idx]
@@ -5742,7 +5785,9 @@ class GridLock(hass.Hass):
                 "config_heat_loss_watts": round(zone["config_heat_loss_watts"], 1),
                 "thermal_learning_observations": self.thermal_learning_state.get(
                     zone["name"], {}).get("observation_count", 0),
-                "forecast_data": forecast_data}
+                # Charted only for zones without their own plan (no flow or
+                # hot water plan): ~14 KB a zone every tick otherwise unused.
+                "forecast_data": [] if (flow or dhw) else forecast_data}
 
     def _thermal_pause_helper(self, zone_name):
         slug = re.sub(r"[^a-z0-9]+", "_", zone_name.lower()).strip("_")
@@ -6329,8 +6374,9 @@ class GridLock(hass.Hass):
                 off_duration_hours, zone["control_max_off_hours"])
             if forced and not command:
                 command = True
-                setpoint = max(setpoint, flow["flow_setpoint_wanted"],
-                               (zone["flow_min"] + zone["flow_max"]) / 2.0)
+                setpoint = min(zone.get("flow_max_eff") or zone["flow_max"],
+                               max(setpoint, flow["flow_setpoint_wanted"],
+                                   (zone["flow_min"] + zone["flow_max"]) / 2.0))
             flow_reason = (f"plan needs {flow['required_kw']:.1f} kW at {result['current_temp']:.1f}°C "
                            f"in / {result['external_temp']:.1f}°C out — predicted COP {flow['predicted_cop']:.2f}")
         else:
@@ -7077,6 +7123,14 @@ class GridLock(hass.Hass):
     def on_trigger(self, entity, attribute, old, new, kwargs):
         self.tick({})
 
+    def _on_mode_entity(self, entity, attribute, old, new, kwargs):
+        """The inverter's mode changed: re-plan only if something else changed
+        it. GridLock's own write (apply()) used to start a second full tick
+        within seconds of every mode change."""
+        if new is not None and new == getattr(self, "_mode_written", None):
+            return
+        self.tick({})
+
     def tick(self, kwargs):
         try:
             self._tick_inner(kwargs)
@@ -7373,8 +7427,13 @@ class GridLock(hass.Hass):
             live_label = None
 
         plan_html = self.publish_plan(slots, trace, cost_trace, grid_cost, soc0, now, live_label)
-        self.publish_compare(self.build_slots(now), soc0, grid_cost, now,
-                             live_end_pct=trace[-1] if trace else soc0)
+        # The comparison re-solves a full plan per tariff (7-8 of them); its
+        # answer only moves when prices do, so every 30 minutes is plenty.
+        last_compare = getattr(self, "_compare_at", None)
+        if last_compare is None or now - last_compare >= timedelta(minutes=30) or now < last_compare:
+            self._compare_at = now
+            self.publish_compare(self.build_slots(now), soc0, grid_cost, now,
+                                 live_end_pct=trace[-1] if trace else soc0)
         self.plan = slots
 
         target = next((trace[i] for i, s in enumerate(slots)
@@ -7558,6 +7617,7 @@ class GridLock(hass.Hass):
             desired["discharge_cutoff"] = self.floor_soc
         current = self.inverter_adapter.read_state(self)
         writes = self.inverter_adapter.plan_writes(current, desired)
+        self._mode_written = mode
         self.inverter_adapter.execute(self, writes)
 
         self.set_state("sensor.gridlock_status", state=state,
@@ -7565,7 +7625,6 @@ class GridLock(hass.Hass):
                                    "icon": "mdi:brain",
                                    "engine_version": VERSION,
                                    "action": reason, "reason": reason,
-                                   "plan_html": plan_html,
                                    "soc_entity": self.ent_soc,
                                    "import_rate_entity": self.ent_import_rate,
                                    "export_rate_entity": self.ent_export_rate,
