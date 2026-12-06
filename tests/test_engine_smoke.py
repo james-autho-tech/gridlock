@@ -1446,21 +1446,16 @@ def test_plan_dispatch_cut_to_the_cars_need_and_sessions_costed(engine):
     assert stats["last_kwh"] == 1.2 and stats["last_p_per_mile"] > 0
 
 
-def test_a_trial_value_runs_on_the_zone_but_the_form_keeps_the_saved_value(engine):
+def test_a_shower_on_the_tank_reading_is_counted_and_published(engine):
+    from datetime import timedelta
     g, _ = engine
-    _seed_house(g, room_temp="18.5")
-    with open(g._dashboard_path("gridwarm_settings.json"), "w") as f:
-        json.dump({"recovery_flow_cap": 32}, f)
-    g._publish_thermal_forecast(g.get_now())
-    g._tuning_state = {"trial": {"key": "recovery_flow_cap", "label": "Recovery flow cap", "unit": "°C",
-                                 "metric": "heating_cop", "baseline": 32.0, "candidate": 30.0,
-                                 "started": g.get_now().isoformat(), "arm": "candidate",
-                                 "block_start": g.get_now().isoformat(),
-                                 "block_end": "2099-01-01T12:00:00+00:00", "blocks": []},
-                       "lessons": [], "knobs": {}, "next_index": 0}
-    zones, settings = g._ui_space_heating_zone()
-    house = next(z for z in zones if not z.get("is_tank"))
-    assert house["recovery"]["flow_cap"] == 30.0
-    assert settings["recovery_flow_cap"] == 32.0
-    attrs = g.published["sensor.gridlock_gridwarm"]["attributes"]
-    assert "tuning" in attrs
+    _seed_house(g)
+    _seed_tank(g)
+    tank = g.states["sensor.loft_heatpump_controller_water_tank_temperature_t5"]
+    now = g.get_now()
+    for i, temp in enumerate(("45.0", "40.0", "34.0", "33.0")):
+        tank["state"] = temp
+        g._publish_thermal_forecast(now + timedelta(minutes=5 * i))
+    draws = g.published["sensor.gridlock_gridwarm"]["attributes"]["hot_water_draws"]
+    assert draws["count_since_heated"] == 1
+    assert draws["draws"][0]["drop_c"] == 12.0 and draws["draws"][0]["showers"] == 1

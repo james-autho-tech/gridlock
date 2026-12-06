@@ -628,7 +628,7 @@ def build_status():
         "circuit_history": circuits.get("attributes", {}).get("history") or [],
         "thermal_zones": thermal_zones,
         "thermal_plan_summary": thermal.get("attributes", {}).get("plan_summary") or "",
-        "gridwarm_tuning": thermal.get("attributes", {}).get("tuning"),
+        "hot_water_draws": thermal.get("attributes", {}).get("hot_water_draws"),
         # The engine publishes its merged view once it has ticked; before
         # that (or on an engine that hasn't got this far) fall back to
         # merging the file here so the form is never empty.
@@ -1553,10 +1553,6 @@ function renderSpaceHeatingSettings(s) {
         + num('recovery_min_rise', 'Raise the cap if the house warms slower than °C/hour', 0.05)
         + num('recovery_step', 'Raise it by °C', 0.5)
         + num('recovery_check_min', 'Check every (minutes)', 5, 'Radiators take a while to warm a room; too short and the cap climbs before it has had a chance.')
-        + chk('tuning_enabled', 'Learn by trial', 'try one setting a step lower at a time, keep it only if it measures cheaper and the house and tank stay comfortable')
-        + num('tuning_block_days', 'Trial blocks, days', 1, 'Old and new setting take turns in blocks this long, switching at noon. Longer = slower but surer.')
-        + num('tuning_min_gain_pct', 'Keep a change if at least % better', 0.5)
-        + num('tuning_tank_min', 'Stop a hot water trial if the tank reads below °C', 1, 'The tank sensor reads low after normal use with the showers still hot; this is near cold mains, the tank really emptied. Checked 06:00 to 22:00 only: the night run refills a late-evening low.')
         + num('control_safety_min_temp', 'Safety floor °C', 0.5, 'Heat regardless of plan below this.')
         + inp('name', 'Zone name')
         + chk('configured', 'Show this zone', 'predicted and shown on this tab')
@@ -3622,41 +3618,6 @@ function renderHotWaterDraws(h) {
   </div>`;
 }
 
-function renderGridwarmTuning(t, s) {
-  // Learning by trial (engine core/tuning.py): the running trial and the
-  // lessons learnt, newest first.
-  const on = s && s.tuning_enabled;
-  if (!t && !on) return '';
-  t = t || {};
-  const num = (v, u) => (v === null || v === undefined) ? '-' : `${Number(v)}${u || ''}`;
-  let trial;
-  if (t.trial) {
-    const tr = t.trial;
-    const blocks = (tr.blocks || []).map(b => `<div class="gl-sub" style="margin:2px 0">${b.arm === 'candidate' ? 'Trying' : 'Baseline'} ${esc(b.start || '')}${b.end && b.end !== b.start ? ' to ' + esc(b.end) : ''}: ${esc(b.detail || '')}${b.valid ? '' : ' (not counted)'}</div>`).join('');
-    const gains = (tr.pairs_gain_pct || []).length ? `<div class="gl-sub">So far: ${tr.pairs_gain_pct.map(g => (g > 0 ? '+' : '') + g + '%').join(', ')} per pair (+ = new setting better)</div>` : '';
-    trial = `<div class="gl-tile" style="margin-top:6px">
-      <div class="lbl">Running trial</div>
-      <div class="val" style="font-size:15px">${esc(tr.label)}: ${num(tr.baseline, tr.unit)} vs ${num(tr.candidate, tr.unit)}</div>
-      <div class="sub">On ${num(tr.on, tr.unit)} (${tr.arm === 'candidate' ? 'the new setting' : 'the old setting'}) until ${new Date(tr.block_end).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
-      ${gains}${blocks}
-    </div>`;
-  } else {
-    trial = `<div class="gl-sub">${on ? 'No trial running: waiting for a setting that can be tried (a heating one needs the heating to be running).' : 'Learning by trial is off (settings below).'}</div>`;
-  }
-  const lessons = (t.lessons || []);
-  const colour = r => r === 'kept' ? 'var(--green, #3fb950)' : (r === 'rejected' || r === 'stopped') ? 'var(--amber)' : 'var(--dim)';
-  const rows = lessons.length ? lessons.map(l => `<div style="padding:6px 0;border-top:1px solid var(--line)">
-      <div style="font-size:12px"><span style="color:${colour(l.result)};font-weight:600">${esc(l.result)}</span> <span style="color:var(--dim)">${new Date(l.ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</span></div>
-      <div class="gl-sub" style="margin:2px 0 0;color:var(--ink)">${esc(l.text)}</div>
-    </div>`).join('') : '<div class="gl-sub">Nothing learnt yet: the first trial takes 2 to 3 weeks.</div>';
-  return `<div class="gl-sh-section">
-    <div class="gl-sh-title">Trials and lessons learnt</div>
-    <div class="gl-sub" style="margin:0 0 8px">GridWarm tries one setting a step lower at a time, alternating with the old one in blocks so the weather evens out, and keeps it only if the heat pump's own meters say it was cheaper and the house and tank stayed comfortable.</div>
-    ${trial}
-    <div style="margin-top:10px">${rows}</div>
-  </div>`;
-}
-
 function renderThermalZones(zones) {
   if (!zones || !zones.length) {
     return '<div style="color:var(--dim)">No zones shown — tick "Show this zone" in the space heating settings below, or add a <code>gridwarm</code> block to apps.yaml for extra zones (a hot water tank, say — see DOCS.md).</div>';
@@ -4344,8 +4305,7 @@ async function refresh() {
         <div class="gl-h" style="margin-top:18px;font-size:13px">All zones</div>
         ${d.thermal_plan_summary ? `<div class="gl-sub" style="color:var(--ink)">${esc(d.thermal_plan_summary)}</div>` : ''}
         ${renderThermalZones(d.thermal_zones)}
-        ${renderGridwarmTuning(d.gridwarm_tuning, d.space_heating_settings)}
-        ${renderHotWaterDraws(d.gridwarm_tuning && d.gridwarm_tuning.hot_water_draws)}
+        ${renderHotWaterDraws(d.hot_water_draws)}
         <div id="gl-sh-host">${d.space_heating_settings ? renderSpaceHeatingSettings(d.space_heating_settings) : ''}</div>
         <div id="gl-hw-host">${renderHotWaterSettings(d.hot_water_settings)}</div>
       </div>

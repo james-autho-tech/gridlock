@@ -27,7 +27,7 @@ from core.tariff import KrakenTariffProvider
 from core.forecast import SolcastForecastProvider, LearnedLoadForecastProvider
 from core import thermal as core_thermal
 from core import space_heating as core_space_heating
-from core import tuning as core_tuning
+from core import hot_water_draws as core_draws
 from core import flow_control as core_flow
 from core import dhw_plan as core_dhw
 from core import effective_price as core_effective_price
@@ -792,10 +792,8 @@ class GridLock(hass.Hass):
         self._cop_ledger = core_cop.clean_ledger(self._load_json("cop_ledger.json", {}))
         self._cop_tick_at = None
         self._cop_calibrated_day = None
-        # GridWarm learning by trial (core/tuning.py): the running trial and
-        # the lessons learnt.
-        self._tuning_state = core_tuning.clean_state(self._load_json("tuning_state.json", {}))
-        self._tuning_below_since = None
+        # Hot water draws (showers, baths) from the tank sensor (core/hot_water_draws.py).
+        self._hw_draws = self._load_hw_draws()
         self._flex_settings_cache = (None, {"loads": [], "resume": {}})
         self._flex_listeners = {}
         self._flex_last_run = None
@@ -6063,24 +6061,17 @@ class GridLock(hass.Hass):
             mtime = os.path.getmtime(path)
         except OSError:
             mtime = None
-        # A trial's candidate value runs on top of the saved settings
-        # (core/tuning.py); the saved ones are what the form shows.
-        trial = core_tuning.overlay(getattr(self, "_tuning_state", None))
-        key = (mtime, json.dumps(trial, sort_keys=True))
-        cached_key, cached_zones, cached_settings = self._ui_zone_cache
-        if cached_settings is not None and key == cached_key:
+        cached_mtime, cached_zones, cached_settings = self._ui_zone_cache
+        if cached_settings is not None and mtime == cached_mtime:
             return cached_zones, cached_settings
         settings = core_space_heating.merge_settings(
             self._load_dashboard_json("gridwarm_settings.json", {}))
-        effective = settings
-        for k, v in trial.items():
-            effective = core_tuning.set_value(effective, k, v)
         zones = []
         cfgs = []
-        if effective["configured"]:
-            cfgs.append(("space heating", core_space_heating.to_zone_cfg(effective)))
-        if effective["hot_water"]["configured"]:
-            cfgs.append(("hot water", core_space_heating.to_hot_water_zone_cfg(effective["hot_water"])))
+        if settings["configured"]:
+            cfgs.append(("space heating", core_space_heating.to_zone_cfg(settings)))
+        if settings["hot_water"]["configured"]:
+            cfgs.append(("hot water", core_space_heating.to_hot_water_zone_cfg(settings["hot_water"])))
         for kind, cfg in cfgs:
             zone = self._build_thermal_zone(cfg)
             zone["source"] = "dashboard"
@@ -6104,7 +6095,7 @@ class GridLock(hass.Hass):
             self.log(f"GridWarm: dashboard {kind} zone '{zone['name']}' loaded "
                      f"(control_entity={zone['control_entity']})")
             zones.append(zone)
-        self._ui_zone_cache = (key, zones, settings)
+        self._ui_zone_cache = (mtime, zones, settings)
         return zones, settings
 
     def _watch_control_entity(self, zone):
@@ -6570,10 +6561,10 @@ class GridLock(hass.Hass):
             f"({'saving' if saving >= 0 else 'costing'} £{abs(saving):.2f}).")
         with_reading = [z for z in zones_out if z["current_temp"] is not None]
         try:
-            tuning = self._tuning_tick(now, ui_settings, pairs)
-        except Exception as exc:  # noqa: BLE001 - a trial must never stop the heating tick
-            self.log(f"GridWarm: trial step failed: {exc!r}", level="WARNING")
-            tuning = core_tuning.summary(getattr(self, "_tuning_state", None))
+            draws = self._hw_draws_tick(now, pairs)
+        except Exception as exc:  # noqa: BLE001 - never let this stop the heating tick
+            self.log(f"GridWarm: hot water draw count failed: {exc!r}", level="WARNING")
+            draws = None
         self.set_state("sensor.gridlock_gridwarm",
                        state=f"{with_reading[0]['current_temp']:.1f}" if with_reading else "unknown",
                        attributes={"friendly_name": "GridLock GridWarm",
@@ -6585,107 +6576,34 @@ class GridLock(hass.Hass):
                                    "control_mode": self.get_state(self.ent_gridwarm_mode) or "read_only",
                                    "space_heating_settings": ui_settings,
                                    "hot_water_settings": ui_settings["hot_water"],
-                                   "tuning": tuning,
+                                   "hot_water_draws": draws,
                                    "zones": zones_out})
 
-    def _tuning_guard(self, now, settings, pairs):
-        """Why the running trial's candidate is making things too cold, or
-        None. Only the thing the trial changes is watched: the house for a
-        heating setting, the tank for a hot water one. The tank sensor
-        drops to 15-25°C every day while the showers stay hot, so its stop
-        point (tuning_tank_min, 12°C) is below normal use, near cold mains:
-        the tank really emptied. Only 06:00-22:00: a low tank late in the
-        evening is fine, the night run refills it before morning. And only
-        if fewer than 3 showers (core_tuning.update_draws; two back to back
-        count as two) came out of it since it was last heated: low after the day's
-        showers is the tank doing its job."""
-        t = self._tuning_state.get("trial")
-        if not t or t.get("arm") != "candidate":
-            self._tuning_below_since = None
-            return None
-        local = now.astimezone(self._local_tz())
-        if t.get("metric") == "dhw_elec":
-            draws = (self._tuning_state.get("draws") or {}).get("count", 0)
-            if not 6 <= local.hour < 22 or draws >= core_tuning.ENOUGH_DRAWS:
-                return None
-            for zone, result in pairs:
-                if zone.get("is_tank") and result.get("current_temp") is not None:
-                    if result["current_temp"] < settings["tuning_tank_min"]:
-                        return (f"the hot water tank reading fell to {result['current_temp']:.0f}°C after "
-                                f"{draws} shower{'s' if draws != 1 else ''} since it was last heated")
-            return None
-        for zone, result in pairs:
-            if zone.get("is_tank") or zone.get("source") != "dashboard":
-                continue
-            temp, target = result.get("current_temp"), result.get("target_temp")
-            if temp is None or target is None:
-                return None
-            if temp < zone.get("control_safety_min_temp", 16.0):
-                return f"the house fell to {temp:.1f}°C"
-            floor = target - zone["comfort_below"] - 0.5
-            if 8 <= local.hour < 22 and temp < floor:
-                if self._tuning_below_since is None:
-                    self._tuning_below_since = now
-                elif now - self._tuning_below_since >= timedelta(minutes=60):
-                    return f"the house stayed below {floor:.1f}°C for an hour ({temp:.1f}°C)"
-            else:
-                self._tuning_below_since = None
-        return None
+    def _load_hw_draws(self):
+        """Saved draws; the first time, the ones counted while trials existed
+        (tuning_state.json, 3.87-3.88)."""
+        saved = self._load_json("hot_water_draws.json", None)
+        if saved is None:
+            saved = (self._load_json("tuning_state.json", {}) or {}).get("draws")
+        return saved if isinstance(saved, dict) else None
 
-    def _tuning_tick(self, now, settings, pairs):
-        """One step of learning by trial (core/tuning.py), once per GridWarm
-        tick. Returns the dashboard summary."""
-        if not hasattr(self, "_tuning_state"):
-            self._tuning_state = core_tuning.clean_state(self._load_json("tuning_state.json", {}))
-            self._tuning_below_since = None
-        local = now.astimezone(self._local_tz())
+    def _hw_draws_tick(self, now, pairs):
+        """Count hot water draws from the tank zone's reading, once per
+        GridWarm tick (core/hot_water_draws.py). Returns the dashboard summary."""
+        if not hasattr(self, "_hw_draws"):
+            self._hw_draws = self._load_hw_draws()
         for zone, result in pairs:
             if zone.get("is_tank"):
                 mode = self.get_state(zone["mode_entity"]) if zone.get("mode_entity") else None
-                self._tuning_state["draws"] = core_tuning.update_draws(
-                    self._tuning_state.get("draws"), now.timestamp(), result.get("current_temp"),
+                before = self._hw_draws
+                self._hw_draws = core_draws.update_draws(
+                    self._hw_draws, now.timestamp(), result.get("current_temp"),
                     str(mode or "").upper() == "DHW")
-        before = json.dumps(core_tuning.overlay(self._tuning_state), sort_keys=True)
-        state, events = core_tuning.tick(
-            self._tuning_state, local, settings, self._cop_ledger.get("days") or {},
-            enabled=bool(settings.get("tuning_enabled")), block_days=settings["tuning_block_days"],
-            min_gain_pct=settings["tuning_min_gain_pct"], guard=self._tuning_guard(now, settings, pairs),
-            cop_settings=self._cop_settings())
-        changed = state != self._tuning_state
-        self._tuning_state = state
-        for ev in events:
-            if ev.get("write"):
-                self._tuning_write_setting(ev["write"], ev["value"])
-            self._log_decision(f"GridWarm trial: {ev['kind']}", ev["text"])
-            if ev.get("notify"):
-                self._notify("GridWarm trial", ev["text"])
-        if changed or events:
-            self._save_json("tuning_state.json", self._tuning_state)
-        if json.dumps(core_tuning.overlay(self._tuning_state), sort_keys=True) != before:
-            # The zones pick the new value up on the next tick (the zone
-            # cache is keyed on the overlay); re-plan now rather than in 5 min.
-            self.run_in(self._tuning_replan, 5)
-        return core_tuning.summary(self._tuning_state, now)
-
-    def _tuning_replan(self, kwargs):
-        try:
-            self._publish_thermal_forecast(self.get_now())
-        except Exception as exc:  # noqa: BLE001 - the regular tick still runs
-            self.log(f"GridWarm: re-plan after a trial switch failed: {exc!r}", level="WARNING")
-
-    def _tuning_write_setting(self, key, value):
-        """A kept trial value becomes the saved setting, written the way
-        the dashboard writes it (same file, atomic)."""
-        path = self._dashboard_path("gridwarm_settings.json")
-        saved = self._load_dashboard_json("gridwarm_settings.json", {})
-        saved = core_tuning.set_value(saved if isinstance(saved, dict) else {}, key, value)
-        tmp = path + ".tmp"
-        try:
-            with open(tmp, "w") as f:
-                json.dump(saved, f, indent=2)
-            os.replace(tmp, path)
-        except OSError as exc:
-            self.log(f"GridWarm: saving the kept trial value failed: {exc!r}", level="WARNING")
+                if (before or {}).get("events") != self._hw_draws["events"] or \
+                        (before or {}).get("count") != self._hw_draws["count"]:
+                    self._save_json("hot_water_draws.json", self._hw_draws)
+                return core_draws.draws_summary(self._hw_draws, now.timestamp())
+        return None
 
     def _heatpump_slot_kwh(self, slot_start):
         """GridWarm's planned heat pump electricity for one plan slot --
