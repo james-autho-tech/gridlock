@@ -3601,6 +3601,26 @@ function renderThermalCombinedChart(zones) {
       ${zoneLines}
     </svg>`;
 }
+function renderHotWaterDraws(h) {
+  // Each hot water draw (shower, bath) the tank sensor saw: how far the
+  // reading fell and over how long, against the household's typical draw.
+  if (!h || !h.kept) return '';
+  const typical = h.typical_drop_c;
+  const rows = (h.draws || []).map(r => {
+    const big = r.vs_typical && r.vs_typical >= 1.5;
+    const when = new Date(r.start * 1000).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+    return `<tr><td style="padding:3px 10px 3px 0">${esc(when)}</td>
+      <td style="padding:3px 10px 3px 0;${big ? 'color:var(--amber);font-weight:600' : ''}">${r.drop_c}°C</td>
+      <td style="padding:3px 10px 3px 0">${r.minutes} min</td>
+      <td style="padding:3px 10px 3px 0;color:var(--dim)">${r.from_c} to ${r.to_c}°C${r.vs_typical ? ` (${r.vs_typical}x typical)` : ''}</td></tr>`;
+  }).join('');
+  return `<div class="gl-sh-section">
+    <div class="gl-sh-title">Hot water draws</div>
+    <div class="gl-sub" style="margin:0 0 8px">Showers and baths, from how fast the tank reading falls. A bigger, longer drop is more hot water.${typical ? ` Typical draw here: ${typical}°C (over the last ${h.kept_days} days, ${h.kept} draws).` : ''} ${h.count_since_heated} since the tank was last heated.</div>
+    ${rows ? `<table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="color:var(--dim)"><td>Started</td><td>Drop</td><td>Took</td><td>Reading</td></tr>${rows}</table>` : '<div class="gl-sub">None in the last 2 days.</div>'}
+  </div>`;
+}
+
 function renderGridwarmTuning(t, s) {
   // Learning by trial (engine core/tuning.py): the running trial and the
   // lessons learnt, newest first.
@@ -4324,6 +4344,7 @@ async function refresh() {
         ${d.thermal_plan_summary ? `<div class="gl-sub" style="color:var(--ink)">${esc(d.thermal_plan_summary)}</div>` : ''}
         ${renderThermalZones(d.thermal_zones)}
         ${renderGridwarmTuning(d.gridwarm_tuning, d.space_heating_settings)}
+        ${renderHotWaterDraws(d.gridwarm_tuning && d.gridwarm_tuning.hot_water_draws)}
         <div id="gl-sh-host">${d.space_heating_settings ? renderSpaceHeatingSettings(d.space_heating_settings) : ''}</div>
         <div id="gl-hw-host">${renderHotWaterSettings(d.hot_water_settings)}</div>
       </div>

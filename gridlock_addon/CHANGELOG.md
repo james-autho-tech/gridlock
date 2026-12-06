@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.88.0 - 2026-12-06
+
+### GridWarm
+- Counts hot water draws (showers, baths) from the tank sensor: a fall of 5°C or more within 20 minutes while the tank isn't being heated; the count restarts each time the tank is heated
+- A hot water trial stops on a low tank (below 12°C, 06:00 to 22:00) only if fewer than 3 draws came out of it since it was heated
+- Hot water draws on the GridWarm tab: each one's time, how far the tank reading fell and over how long, against the household's typical draw (bigger than 1.5x typical highlighted); 14 days kept
+
 ## 3.87.3 - 2026-12-06
 
 ### GridWarm

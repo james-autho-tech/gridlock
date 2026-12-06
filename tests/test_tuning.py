@@ -152,3 +152,59 @@ def test_summary_lists_lessons_newest_first():
     state, _ = _run(lambda d, arm: _day(heat_h=44.0 if arm == "candidate" else 40.0))
     out = tuning.summary(state)
     assert out["trial"] is None and out["lessons"][0]["result"] == "kept"
+
+
+def _feed(draws, readings, heating=()):
+    """readings: [(minute, temp)]; heating: minutes the tank was being heated."""
+    for m, temp in readings:
+        draws = tuning.update_draws(draws, m * 60, temp, m in heating)
+    return draws
+
+
+def test_showers_count_as_draws_from_the_real_tank_curve():
+    # Fri 5 Dec: 42 -> 31 in 10 min (19:50), then 31 -> 17 in 9 min (23:28).
+    d = _feed(None, [(0, 42), (5, 41), (10, 36), (15, 31), (20, 31)])
+    assert d["count"] == 1
+    d = _feed(d, [(200, 31), (205, 26), (210, 20), (215, 17)])
+    assert d["count"] == 2
+
+
+def test_one_long_draw_counts_once_and_standing_loss_never_counts():
+    d = _feed(None, [(m, 45 - m * 1.5) for m in range(0, 20, 5)])   # 45 -> 22.5 in 15 min
+    assert d["count"] == 1
+    d = _feed(None, [(m, 50 - m / 60) for m in range(0, 600, 5)])  # 1°C an hour for 10 h
+    assert d["count"] == 0
+
+
+def test_heating_the_tank_restarts_the_count():
+    d = _feed(None, [(0, 42), (10, 31)])
+    assert d["count"] == 1
+    d = _feed(d, [(60, 33)], heating={60})
+    assert d["count"] == 0
+
+
+def test_draws_survive_the_trial_step():
+    s = tuning.empty_state()
+    s["draws"] = {"samples": [], "count": 2, "last_event": 0}
+    now = datetime(2026, 12, 7, 9, tzinfo=TZ)
+    s, _ = tuning.tick(s, now, _settings(), {}, enabled=False)
+    assert s["draws"]["count"] == 2
+
+
+def test_each_draw_is_logged_with_its_size_and_a_long_one_stands_out():
+    d = None
+    # Three ordinary showers (about 10°C over 10 min) and one long one.
+    for start in (0, 300, 600):
+        d = _feed(d, [(start, 45), (start + 5, 40), (start + 10, 35), (start + 15, 35)])
+    d = _feed(d, [(900, 45), (905, 40), (910, 35), (915, 30), (920, 25), (925, 21), (930, 21)])
+    assert len(d["events"]) == 4
+    out = tuning.draws_summary(d, 930 * 60)
+    assert out["typical_drop_c"] == 10.0
+    long = out["draws"][0]                              # newest first
+    assert long["drop_c"] == 24 and long["minutes"] == 25 and long["vs_typical"] == 2.4
+
+
+def test_the_draw_log_outlives_a_tank_heat_up():
+    d = _feed(None, [(0, 42), (10, 31)])
+    d = _feed(d, [(60, 33)], heating={60})
+    assert d["count"] == 0 and len(d["events"]) == 1

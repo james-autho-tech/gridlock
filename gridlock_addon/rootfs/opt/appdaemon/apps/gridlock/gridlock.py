@@ -6595,19 +6595,24 @@ class GridLock(hass.Hass):
         drops to 15-25°C every day while the showers stay hot, so its stop
         point (tuning_tank_min, 12°C) is below normal use, near cold mains:
         the tank really emptied. Only 06:00-22:00: a low tank late in the
-        evening is fine, the night run refills it before morning."""
+        evening is fine, the night run refills it before morning. And only
+        if fewer than 3 draws (showers, baths: core_tuning.update_draws)
+        came out of it since it was last heated: low after the day's
+        showers is the tank doing its job."""
         t = self._tuning_state.get("trial")
         if not t or t.get("arm") != "candidate":
             self._tuning_below_since = None
             return None
         local = now.astimezone(self._local_tz())
         if t.get("metric") == "dhw_elec":
-            if not 6 <= local.hour < 22:
+            draws = (self._tuning_state.get("draws") or {}).get("count", 0)
+            if not 6 <= local.hour < 22 or draws >= core_tuning.ENOUGH_DRAWS:
                 return None
             for zone, result in pairs:
                 if zone.get("is_tank") and result.get("current_temp") is not None:
                     if result["current_temp"] < settings["tuning_tank_min"]:
-                        return f"the hot water tank reading fell to {result['current_temp']:.0f}°C"
+                        return (f"the hot water tank reading fell to {result['current_temp']:.0f}°C after "
+                                f"{draws} draw{'s' if draws != 1 else ''} since it was last heated")
             return None
         for zone, result in pairs:
             if zone.get("is_tank") or zone.get("source") != "dashboard":
@@ -6634,6 +6639,12 @@ class GridLock(hass.Hass):
             self._tuning_state = core_tuning.clean_state(self._load_json("tuning_state.json", {}))
             self._tuning_below_since = None
         local = now.astimezone(self._local_tz())
+        for zone, result in pairs:
+            if zone.get("is_tank"):
+                mode = self.get_state(zone["mode_entity"]) if zone.get("mode_entity") else None
+                self._tuning_state["draws"] = core_tuning.update_draws(
+                    self._tuning_state.get("draws"), now.timestamp(), result.get("current_temp"),
+                    str(mode or "").upper() == "DHW")
         before = json.dumps(core_tuning.overlay(self._tuning_state), sort_keys=True)
         state, events = core_tuning.tick(
             self._tuning_state, local, settings, self._cop_ledger.get("days") or {},
@@ -6654,7 +6665,7 @@ class GridLock(hass.Hass):
             # The zones pick the new value up on the next tick (the zone
             # cache is keyed on the overlay); re-plan now rather than in 5 min.
             self.run_in(self._tuning_replan, 5)
-        return core_tuning.summary(self._tuning_state)
+        return core_tuning.summary(self._tuning_state, now)
 
     def _tuning_replan(self, kwargs):
         try:

@@ -89,6 +89,8 @@ def clean_state(raw):
             out["lessons"] = [x for x in raw["lessons"] if isinstance(x, dict)][-KEEP_LESSONS:]
         if isinstance(raw.get("knobs"), dict):
             out["knobs"] = raw["knobs"]
+        if isinstance(raw.get("draws"), dict):
+            out["draws"] = raw["draws"]
         try:
             out["next_index"] = int(raw.get("next_index") or 0)
         except (TypeError, ValueError):
@@ -175,6 +177,68 @@ def decide(pairs, min_gain):
             return "reject"
         return "more"
     return "keep" if mean >= min_gain and sum(1 for x in g if x > 0) >= 2 else "reject"
+
+
+DRAW_DROP_C = 5.0          # a fall this big...
+DRAW_WINDOW_MIN = 20.0     # ...within this long is someone running hot water
+DRAW_GAP_MIN = 30.0        # draws closer than this count once (errs towards stopping)
+ENOUGH_DRAWS = 3           # after this many since the tank was heated, a low tank is fine
+
+
+KEEP_DRAW_DAYS = 14
+
+
+def update_draws(draws, now_ts, temp, tank_heating):
+    """Count hot water draws (showers, baths) from the tank sensor: a fall of
+    DRAW_DROP_C within DRAW_WINDOW_MIN, while the unit isn't heating the tank
+    (a heat-up's start stirs the tank and reads as a dip). Standing loss is
+    about 1°C an hour, so it never looks like one. The count restarts each
+    time the tank is heated; the log of draws (when, how far the reading fell,
+    over how long) is kept KEEP_DRAW_DAYS. now_ts: seconds. Returns the new
+    dict {"samples", "count", "last_event", "events"}."""
+    old = draws or {}
+    events = [dict(e) for e in (old.get("events") or [])
+              if now_ts - e.get("end", 0) <= KEEP_DRAW_DAYS * 86400]
+    if tank_heating:
+        return {"samples": [], "count": 0, "last_event": None, "events": events}
+    d = {"samples": list(old.get("samples") or []), "count": int(old.get("count") or 0),
+         "last_event": old.get("last_event"), "events": events}
+    if temp is None:
+        return d
+    d["samples"] = [s for s in d["samples"] if now_ts - s[0] <= DRAW_WINDOW_MIN * 60] + [[now_ts, temp]]
+    peak_ts, peak = max(d["samples"], key=lambda s: (s[1], -s[0]))
+    recent = d["last_event"] is not None and now_ts - d["last_event"] < DRAW_GAP_MIN * 60
+    if peak - temp >= DRAW_DROP_C and not recent:
+        d["count"] += 1
+        d["last_event"] = now_ts
+        d["samples"] = [[now_ts, temp]]
+        d["events"].append({"start": peak_ts, "end": now_ts, "from": peak, "to": temp})
+    elif recent and temp < (d["events"][-1]["to"] if d["events"] else temp):
+        # Still falling inside the same draw: one draw, grown.
+        d["last_event"] = now_ts
+        d["samples"] = [[now_ts, temp]]
+        if d["events"]:
+            d["events"][-1]["end"], d["events"][-1]["to"] = now_ts, temp
+    return d
+
+
+def draws_summary(draws, now_ts, days=2):
+    """For the dashboard: the last `days` of draws, newest first, each as
+    how far the tank reading fell and over how many minutes, against the
+    household's typical draw (median over what's kept)."""
+    events = (draws or {}).get("events") or []
+    drops = sorted(e["from"] - e["to"] for e in events)
+    typical = drops[len(drops) // 2] if drops else None
+    recent = [e for e in events if now_ts - e["end"] <= days * 86400]
+    out = []
+    for e in reversed(recent):
+        drop = e["from"] - e["to"]
+        out.append({"start": e["start"], "drop_c": round(drop, 1), "minutes": round((e["end"] - e["start"]) / 60.0),
+                    "from_c": e["from"], "to_c": e["to"],
+                    "vs_typical": round(drop / typical, 1) if typical else None})
+    return {"draws": out, "typical_drop_c": round(typical, 1) if typical else None,
+            "count_since_heated": int((draws or {}).get("count") or 0), "kept_days": KEEP_DRAW_DAYS,
+            "kept": len(events)}
 
 
 def overlay(state):
@@ -364,4 +428,7 @@ def summary(state, now=None):
                  "blocks": [{k: b.get(k) for k in ("arm", "start", "end", "valid", "detail")}
                             for b in t.get("blocks", [])],
                  "pairs_gain_pct": [round(x * 100.0, 1) for x in g]}
-    return {"trial": trial, "lessons": list(reversed(state["lessons"]))[:30]}
+    out = {"trial": trial, "lessons": list(reversed(state["lessons"]))[:30]}
+    if now is not None:
+        out["hot_water_draws"] = draws_summary(state.get("draws"), now.timestamp())
+    return out
