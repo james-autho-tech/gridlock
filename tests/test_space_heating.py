@@ -86,3 +86,11 @@ def test_room_list_merges_and_defaults():
     assert m["internal_temp_entities"] == ["climate.bedroom_4_qing_thermo"]
     assert merge_settings({"internal_temp_entities": "climate.a, ,climate.b"})["internal_temp_entities"] == ["climate.a", "climate.b"]
     assert merge_settings({"internal_temp_entities": []})["internal_temp_entities"] == []
+
+
+def test_recovery_settings_reach_the_zone_cfg_and_can_be_turned_off():
+    s = merge_settings({"recovery_flow_cap": 99, "recovery_check_min": 30})
+    assert s["recovery_flow_cap"] == 60.0          # clamped to its range
+    cfg = to_zone_cfg(s)
+    assert cfg["recovery"] == {"flow_cap": 60.0, "min_rise": 0.15, "step": 2.0, "check_min": 30.0}
+    assert to_zone_cfg(merge_settings({"recovery_enabled": False}))["recovery"] is None

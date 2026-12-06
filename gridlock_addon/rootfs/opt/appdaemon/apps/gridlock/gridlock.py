@@ -3925,6 +3925,7 @@ class GridLock(hass.Hass):
                                             if z.get("active", True) and not z.get("flow_entity") else 0.0),
                 "night_setback": z.get("night_setback"),
                 "warmup": z.get("warmup"),
+                "recovery": z.get("recovery"),
                 # Active control -- opt-in, off unless control_entity is
                 # explicitly set. Everything else about this zone (the
                 # prediction, the anticipation curve) stays advisory-only
@@ -5223,6 +5224,44 @@ class GridLock(hass.Hass):
             zone["flow_max_eff"] = min(zone["flow_max"], float(w["flow_cap"]))
         return top
 
+    def _recovery_check(self, zone, now, target, internal_temp):
+        """Gentle recovery (core_flow.recovery_cap): below the comfort band
+        the flow is capped low for as long as the house keeps warming, and
+        the cap only goes up when it stalls. Runs after _warmup_check and
+        only ever lowers zone["flow_max_eff"]."""
+        r = zone.get("recovery")
+        if not r or zone.get("is_tank") or not zone.get("flow_entity") or target is None:
+            return
+        learn = self.thermal_learning_state.setdefault(zone["name"], {})
+        prev = learn.get("recovery")
+        fmax = zone.get("flow_max_eff") or zone["flow_max"]
+        last_setpoint = self._thermal_control_state.get(zone["name"], {}).get("flow_setpoint")
+        cap_binding = (prev is not None and last_setpoint is not None
+                       and float(last_setpoint) >= float(prev["cap"]) - 1.0)
+        cap, st, event = core_flow.recovery_cap(
+            prev, now.timestamp() / 3600.0, internal_temp, target - zone["comfort_below"],
+            heating_on=self._thermal_heating_on(zone), cap_binding=cap_binding, flow_max=fmax,
+            start_cap=float(r["flow_cap"]), min_rise_per_h=float(r["min_rise"]),
+            step=float(r["step"]), check_hours=float(r["check_min"]) / 60.0,
+            safety_min_temp=zone.get("control_safety_min_temp"))
+        if st != prev:
+            learn["recovery"] = st
+            self._save_json("thermal_learning_state.json", self.thermal_learning_state)
+        if cap is not None:
+            zone["flow_max_eff"] = min(fmax, cap)
+        floor = target - zone["comfort_below"]
+        messages = {
+            "start": f"House {internal_temp:.1f}°C, below {floor:.1f}°C: warming gently, flow capped at {cap:.0f}°C"
+                     if cap is not None else "",
+            "raised": f"House {internal_temp:.1f}°C not warming fast enough: flow cap raised to {cap:.0f}°C"
+                      if cap is not None else "",
+            "stalled_at_max": f"House {internal_temp:.1f}°C still not warming at the {fmax:.0f}°C maximum flow",
+            "end": f"House back to {internal_temp:.1f}°C: gentle recovery over",
+            "safety": f"House {internal_temp:.1f}°C below the safety minimum: flow cap lifted",
+        }
+        if event:
+            self._log_decision(f"GridWarm: {zone['name']} recovery", messages[event])
+
     def _warmup_announce(self, zone, now, flow):
         """Once per warm-up, after the plan: tell whoever turned it up that
         it's happening, and roughly when the house gets there."""
@@ -5558,6 +5597,7 @@ class GridLock(hass.Hass):
         if target_temp is None:
             target_temp = internal_temp
         target_temp = self._warmup_check(zone, now, target_temp, internal_temp)
+        self._recovery_check(zone, now, target_temp, internal_temp)
         external_now = self._thermal_external_temp(zone)
         heating_on = self._thermal_heating_on(zone)
         if not zone["is_tank"]:

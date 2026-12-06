@@ -2,7 +2,7 @@ from core.thermal import ThermalParams
 from core.flow_control import (heat_segments, emitter_output_w, mean_water_temp_for, implied_emitter_rating,
                                flow_setpoint_for_power, cop_estimate, implied_eta,
                                implied_thermal_mass, steady_state_loss_w, plan_heating,
-                               decide_flow_command)
+                               decide_flow_command, recovery_cap)
 
 
 def _params(**o):
@@ -248,3 +248,54 @@ def test_blocked_slots_get_no_space_heat_and_the_plan_works_around_them():
                                 blocked_slots=[0, 1, 2, 3])
     assert all(plan[i]["heat_kwh"] < 1e-6 for i in range(4))
     assert sum(x["heat_kwh"] for x in plan[4:]) > 1.0   # catches up once the tank's done
+
+
+def _rec(state, t, temp, heating=True, binding=True, **kw):
+    return recovery_cap(state, t, temp, 19.5, heating_on=heating, cap_binding=binding, flow_max=50.0,
+                        safety_min_temp=16.0, **kw)
+
+
+def test_recovery_caps_low_while_the_house_is_warming():
+    cap, st, ev = _rec(None, 0.0, 19.0)
+    assert (cap, ev) == (35.0, "start")
+    # Warming 0.4 C/h: the cap holds at 35 check after check.
+    cap, st, ev = _rec(st, 0.75, 19.3)
+    assert (cap, ev) == (35.0, None)
+    cap, st, ev = _rec(st, 1.0, 19.4)
+    assert cap == 35.0
+    # Back in the band: no cap, state cleared.
+    cap, st, ev = _rec(st, 1.2, 19.5)
+    assert (cap, st, ev) == (None, None, "end")
+
+
+def test_recovery_raises_the_cap_only_when_the_house_stalls():
+    cap, st, _ = _rec(None, 0.0, 19.0)
+    cap, st, ev = _rec(st, 0.75, 19.05)          # 0.07 C/h: stalled
+    assert (cap, ev) == (37.0, "raised")
+    cap, st, ev = _rec(st, 1.0, 19.06)           # not a full window yet
+    assert (cap, ev) == (37.0, None)
+    cap, st, ev = _rec(st, 1.5, 19.3)            # warming again
+    assert (cap, ev) == (37.0, None)
+
+
+def test_recovery_doesnt_raise_when_the_cap_isnt_holding_the_flow_back():
+    cap, st, _ = _rec(None, 0.0, 19.0)
+    cap, st, ev = _rec(st, 0.75, 19.0, binding=False)
+    assert (cap, ev) == (35.0, None)
+
+
+def test_recovery_time_not_heating_restarts_the_window():
+    cap, st, _ = _rec(None, 0.0, 19.0)
+    cap, st, _ = _rec(st, 0.7, 18.9, heating=False)   # hot water run
+    cap, st, ev = _rec(st, 1.0, 19.0)                 # only 0.3 h of heating since
+    assert (cap, ev) == (35.0, None)
+    cap, st, ev = _rec(st, 1.45, 19.2)                # 0.27 C/h over 0.75 h
+    assert (cap, ev) == (35.0, None)
+
+
+def test_recovery_lifts_the_cap_below_the_safety_floor_and_stops_at_max():
+    cap, st, _ = _rec(None, 0.0, 19.0)
+    assert _rec(st, 0.1, 15.9) == (None, None, "safety")
+    st = {"cap": 50.0, "since_h": 0.0, "check_h": 0.0, "check_temp": 19.0}
+    cap, st, ev = _rec(st, 0.75, 19.0)
+    assert (cap, ev) == (50.0, "stalled_at_max")

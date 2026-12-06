@@ -431,6 +431,51 @@ def decide_flow_command(required_w, currently_on, min_power_w, prev_setpoint, ne
     return heating_on, setpoint
 
 
+def recovery_cap(state, now_h, temp, floor, *, heating_on, cap_binding, flow_max,
+                 start_cap=35.0, min_rise_per_h=0.15, step=2.0, check_hours=0.75,
+                 safety_min_temp=None):
+    """Gentle recovery: while the house is below the bottom of its comfort
+    band the plan would otherwise push the flow up to flow_max to get back
+    in fast. Low and slow is cheaper -- every °C of flow costs 2-3% of
+    COP -- so cap the flow at start_cap for as long as the house is
+    actually warming, and raise the cap by `step` only when it isn't.
+
+    A check runs every check_hours: if the house rose less than
+    min_rise_per_h over that window while heating was on AND the cap was
+    what held the flow back (cap_binding), the cap goes up one step (up
+    to flow_max). Time spent not heating (a hot water run, the plan
+    resting) doesn't count against it: the window restarts.
+
+    state is the caller's persisted dict (None when not recovering),
+    now_h a monotonic time in hours. Returns (cap or None, state or None,
+    event) where event is None, "start", "raised", "stalled_at_max",
+    "end" or "safety". None cap means no cap."""
+    if temp is None or floor is None:
+        return None, state, None
+    if safety_min_temp is not None and temp < safety_min_temp:
+        return None, None, ("safety" if state else None)
+    if temp >= floor:
+        return None, None, ("end" if state else None)
+    if not state:
+        cap = min(flow_max, start_cap)
+        return cap, {"cap": cap, "since_h": now_h, "check_h": now_h, "check_temp": temp}, "start"
+    st = dict(state)
+    if not heating_on:
+        st["check_h"], st["check_temp"] = now_h, temp
+        return st["cap"], st, None
+    elapsed = now_h - st["check_h"]
+    if elapsed < check_hours:
+        return st["cap"], st, None
+    rise_per_h = (temp - st["check_temp"]) / elapsed if elapsed > 0 else 0.0
+    st["check_h"], st["check_temp"] = now_h, temp
+    if rise_per_h >= min_rise_per_h or not cap_binding:
+        return st["cap"], st, None
+    if st["cap"] >= flow_max:
+        return st["cap"], st, "stalled_at_max"
+    st["cap"] = min(flow_max, st["cap"] + step)
+    return st["cap"], st, "raised"
+
+
 blend = core_thermal.blend_learned_value
 
 

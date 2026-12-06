@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.86.0 - 2026-12-06
+
+### GridWarm
+- Gentle recovery: below the comfort band the flow is capped at 35°C while the house keeps warming; the cap rises 2°C only if it warms slower than 0.15°C/h over 45 min (no cap below the safety floor)
+- Settings on the GridWarm tab (on by default); each start, raise and end in the decision log
+
 ## 3.85.0 - 2026-11-18
 
 ### Phone app

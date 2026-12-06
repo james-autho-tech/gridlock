@@ -63,6 +63,16 @@ DEFAULTS = {
     "warmup_reset_hours": 3.0,
     "warmup_release_c": 1.5,
     "warmup_notify": "",      # a notify service; blank = GridLock's own
+    # Gentle recovery: below the bottom of the comfort band, the flow is
+    # capped at recovery_flow_cap for as long as the house is warming by
+    # at least recovery_min_rise °C/h; checked every recovery_check_min
+    # minutes, and the cap goes up recovery_step only when it isn't.
+    # Below control_safety_min_temp there's no cap.
+    "recovery_enabled": True,
+    "recovery_flow_cap": 35.0,
+    "recovery_min_rise": 0.15,
+    "recovery_step": 2.0,
+    "recovery_check_min": 45.0,
     "night_setback_temp": 16.0,
     "night_setback_window": "22:00-06:00",
     # The heat pump measures the outdoor temperature itself, at the
@@ -528,6 +538,10 @@ NUMERIC_BOUNDS = {
     "warmup_flow_cap": (25.0, 60.0),
     "warmup_reset_hours": (0.5, 12.0),
     "warmup_release_c": (0.5, 5.0),
+    "recovery_flow_cap": (25.0, 60.0),
+    "recovery_min_rise": (0.05, 1.0),
+    "recovery_step": (0.5, 10.0),
+    "recovery_check_min": (15.0, 180.0),
 }
 
 ENTITY_FIELDS = ("internal_temp_entity", "internal_temp_fallback_entity",
@@ -539,7 +553,7 @@ ENTITY_FIELDS = ("internal_temp_entity", "internal_temp_fallback_entity",
                  "target_temp_entity",
                  "heat_counter_entity", "elec_counter_entity")
 BOOL_FIELDS = ("configured", "tariff_optimise", "notify_external_commands", "night_setback_enabled",
-               "warmup_enabled")
+               "warmup_enabled", "recovery_enabled")
 
 
 def _clean_entity(value):
@@ -628,6 +642,9 @@ def to_zone_cfg(settings):
                     "reset_hours": settings["warmup_reset_hours"], "release_c": settings["warmup_release_c"],
                     "notify": settings.get("warmup_notify") or ""}
                    if settings.get("warmup_enabled") else None),
+        "recovery": ({"flow_cap": settings["recovery_flow_cap"], "min_rise": settings["recovery_min_rise"],
+                      "step": settings["recovery_step"], "check_min": settings["recovery_check_min"]}
+                     if settings.get("recovery_enabled") else None),
         # A climate entity's state is its mode; the setpoint is an attribute.
         "target_temp_attribute": ("temperature" if str(settings.get("target_temp_entity") or "").startswith("climate.")
                                   else None),
