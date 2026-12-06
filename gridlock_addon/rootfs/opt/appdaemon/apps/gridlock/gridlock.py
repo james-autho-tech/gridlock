@@ -6594,13 +6594,16 @@ class GridLock(hass.Hass):
         heating setting, the tank for a hot water one. The tank sensor
         drops to 15-25°C every day while the showers stay hot, so its stop
         point (tuning_tank_min, 12°C) is below normal use, near cold mains:
-        the tank really emptied."""
+        the tank really emptied. Only 06:00-22:00: a low tank late in the
+        evening is fine, the night run refills it before morning."""
         t = self._tuning_state.get("trial")
         if not t or t.get("arm") != "candidate":
             self._tuning_below_since = None
             return None
         local = now.astimezone(self._local_tz())
         if t.get("metric") == "dhw_elec":
+            if not 6 <= local.hour < 22:
+                return None
             for zone, result in pairs:
                 if zone.get("is_tank") and result.get("current_temp") is not None:
                     if result["current_temp"] < settings["tuning_tank_min"]:

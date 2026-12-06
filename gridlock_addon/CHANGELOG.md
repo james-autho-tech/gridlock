@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.87.3 - 2026-12-06
+
+### GridWarm
+- Hot water trial tank check runs 06:00 to 22:00 only: a low tank late in the evening is refilled by the night run
+
 ## 3.87.2 - 2026-12-06
 
 ### GridWarm
