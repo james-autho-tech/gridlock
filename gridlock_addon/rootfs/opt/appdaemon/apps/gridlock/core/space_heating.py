@@ -76,11 +76,11 @@ DEFAULTS = {
     # Learning by trial (core/tuning.py): one setting at a time a step
     # lower, alternating blocks of tuning_block_days against the old value,
     # kept only if at least tuning_min_gain_pct more efficient and the house
-    # and the tank (not below tuning_tank_min) stayed comfortable.
+    # stayed comfortable (a hot water trial ends if its target is changed
+    # by hand; the tank sensor can't tell when the water runs short).
     "tuning_enabled": False,
     "tuning_block_days": 4.0,
     "tuning_min_gain_pct": 2.0,
-    "tuning_tank_min": 38.0,
     "night_setback_temp": 16.0,
     "night_setback_window": "22:00-06:00",
     # The heat pump measures the outdoor temperature itself, at the
@@ -552,7 +552,6 @@ NUMERIC_BOUNDS = {
     "recovery_check_min": (15.0, 180.0),
     "tuning_block_days": (2.0, 14.0),
     "tuning_min_gain_pct": (0.5, 20.0),
-    "tuning_tank_min": (30.0, 50.0),
 }
 
 ENTITY_FIELDS = ("internal_temp_entity", "internal_temp_fallback_entity",

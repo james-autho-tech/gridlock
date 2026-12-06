@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.87.1 - 2026-12-06
+
+### GridWarm
+- Hot water trials no longer stop on a low tank reading: the tank sensor reads 15-25°C every day while the showers stay hot, so it can't tell when the water runs short. Changing the hot water target by hand ends the trial instead
+- Tank stop temperature setting removed
+
 ## 3.87.0 - 2026-12-06
 
 ### GridWarm

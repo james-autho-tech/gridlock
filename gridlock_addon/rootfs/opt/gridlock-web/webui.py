@@ -1556,7 +1556,6 @@ function renderSpaceHeatingSettings(s) {
         + chk('tuning_enabled', 'Learn by trial', 'try one setting a step lower at a time, keep it only if it measures cheaper and the house and tank stay comfortable')
         + num('tuning_block_days', 'Trial blocks, days', 1, 'Old and new setting take turns in blocks this long, switching at noon. Longer = slower but surer.')
         + num('tuning_min_gain_pct', 'Keep a change if at least % better', 0.5)
-        + num('tuning_tank_min', 'Stop a hot water trial if the tank falls below °C', 1)
         + num('control_safety_min_temp', 'Safety floor °C', 0.5, 'Heat regardless of plan below this.')
         + inp('name', 'Zone name')
         + chk('configured', 'Show this zone', 'predicted and shown on this tab')
