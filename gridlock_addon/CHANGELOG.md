@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.89.1 - 2026-12-06
+
+### GridWarm
+- Gentle recovery: the cap is always the current recovery flow cap (a lowered cap applied only from the next catch-up), and it no longer climbs when the house warms slowly; a big room behind big radiators takes its time at the cap. Lifted only below the safety floor
+- Recovery settings for the minimum warming rate, step and check interval removed; default cap 32°C
+
 ## 3.89.0 - 2026-12-06
 
 ### GridWarm
