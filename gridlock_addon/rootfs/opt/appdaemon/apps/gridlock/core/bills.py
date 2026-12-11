@@ -534,7 +534,7 @@ def credit_audit(session_rows, transactions, today, tariff_start=None):
         kinds.append({"source": source, "name": SOURCE_NAMES.get(source, source),
                       "sessions": rows, "credits": [{"date": c.get("posted_date"), "title": c.get("title"),
                                                      "amount": c.get("amount")} for c in paid],
-                      "owed": owed, "credited": got, "short": max(0.0, short), "status": status})
+                      "owed": owed, "credited": got, "short": round(max(0.0, short), 2), "status": status})
     smart = []
     notes = {str(c.get("note") or "").upper(): c for c in credits
              if (c.get("reason_code") or "") == "SMART_CHARGING_SAVING"}
@@ -565,7 +565,9 @@ def audit_period(charge, days, standing_p=None):
     have_meter = [d for d in days if d.get("meter_kwh") is not None]
     have_grid = [d for d in days if d.get("grid_kwh") is not None]
     meter_kwh = round(sum(d["meter_kwh"] for d in have_meter), 2) if have_meter else None
-    meter_cost = round(sum(d.get("meter_cost") or 0.0 for d in have_meter), 2) if have_meter else None
+    costed = [d for d in days if d.get("meter_cost") is not None]
+    meter_cost = (round(sum(d["meter_cost"] for d in costed), 2)
+                  if costed and n_days is not None and len(costed) == n_days else None)
     grid_kwh = round(sum(d["grid_kwh"] for d in have_grid), 2) if have_grid else None
     full_meter = n_days is not None and len(have_meter) == n_days
     out = {"from": c.get("from"), "to": c.get("to"), "posted": charge.get("posted_date"),
@@ -584,7 +586,8 @@ def audit_period(charge, days, standing_p=None):
             f.append({"kind": "kwh", "amount": round(diff * rate, 2) if rate else None,
                       "detail": f"Billed {c['kwh']:.2f} kWh; your smart meter's half-hours for the same "
                                 f"days add up to {meter_kwh:.2f} kWh ({diff:+.2f} kWh)."})
-    if c.get("usage") is not None and full_meter and meter_cost:
+    full_cost = n_days is not None and sum(1 for d in days if d.get("meter_cost") is not None) == n_days
+    if c.get("usage") is not None and full_cost and meter_cost:
         diff = round(c["usage"] - meter_cost, 2)
         out["usage_diff"] = diff
         if diff > COST_TOLERANCE[1] and diff / meter_cost > COST_TOLERANCE[0]:
@@ -624,11 +627,15 @@ def parse_measurements(nodes):
     return out
 
 
-def half_hour_rows(halfhours, hourly, sessions, day_from, day_to, tz):
+def half_hour_rows(halfhours, hourly, sessions, day_from, day_to, tz, rates=None):
     """Every half-hour of the meter between two local dates, priced: the
-    meter's kWh, the rate the supplier's own hourly figures imply for that
-    hour (cost / kWh, so smart-charge slots come out at off-peak), and the
-    free session it fell in. Sorted, local times."""
+    meter's kWh; the tariff's published rate for it; the rate it should be
+    billed at (the published one, except a peak half-hour the supplier's own
+    hourly figures priced at the off-peak rate, which was a smart-charge
+    slot); and the free session it fell in. Without published rates, the
+    rate the hourly figures imply. Sorted, local times."""
+    rates = rates or []
+    cheapest = min((r["p"] for r in rates), default=None)
     windows = [(datetime.fromisoformat(s["start"]).astimezone(timezone.utc),
                 datetime.fromisoformat(s["end"]).astimezone(timezone.utc), s)
                for s in sessions or [] if s.get("start") and s.get("end")]
@@ -641,12 +648,53 @@ def half_hour_rows(halfhours, hourly, sessions, day_from, day_to, tz):
             continue
         kwh = halfhours[key]
         h = hourly.get(t.strftime("%Y-%m-%dT%H")) or {}
-        rate = (h["cost"] / h["kwh"]) if h.get("kwh") and h.get("cost") is not None and h["kwh"] > 0.01 else None
+        implied = (h["cost"] / h["kwh"] * 100) if h.get("kwh") and h.get("cost") is not None and h["kwh"] > 0.05 else None
+        tariff = _band(rates, t)
+        slot = False
+        if tariff is not None:
+            rate = tariff
+            if cheapest is not None and tariff > cheapest * 1.5 and implied is not None and implied < cheapest * 1.5:
+                rate, slot = cheapest, True
+        else:
+            rate = implied
         free = next((s for s0, s1, s in windows if s0 <= t < s1), None)
         rows.append({"start": local.isoformat(timespec="minutes"),
                      "end": (t + timedelta(minutes=30)).astimezone(tz).isoformat(timespec="minutes"),
                      "date": local.date().isoformat(), "kwh": kwh,
-                     "rate_p": round(rate * 100, 3) if rate is not None else None,
-                     "cost": round(kwh * rate, 4) if rate is not None else None,
+                     "tariff_rate_p": tariff,
+                     "rate_p": round(rate, 3) if rate is not None else None,
+                     "smart_charge_slot": slot,
+                     "cost": round(kwh * rate / 100, 4) if rate is not None else None,
                      "free_session": (free or {}).get("code"), "free_source": (free or {}).get("source")})
     return rows
+
+
+KRAKEN_RATES = """query($a: String!, $m: String!, $s: DateTime!, $e: DateTime!) {
+  applicableRates(accountNumber: $a, mpxn: $m, startAt: $s, endAt: $e, first: 100) {
+    edges { node { value validFrom validTo } } } }"""
+
+
+def parse_rates(nodes):
+    """Published unit-rate bands [{"from", "to", "p"}] (pence a kWh, as
+    given), oldest first, duplicates dropped."""
+    seen, out = set(), []
+    for n in nodes or []:
+        if not isinstance(n, dict) or not n.get("validFrom"):
+            continue
+        key = (n["validFrom"], n.get("validTo"))
+        v = _f(n.get("value"))
+        if key in seen or v is None:
+            continue
+        seen.add(key)
+        out.append({"from": n["validFrom"], "to": n.get("validTo"), "p": round(v, 4)})
+    out.sort(key=lambda r: r["from"])
+    return out
+
+
+def _band(rates, t):
+    for r in rates:
+        a = datetime.fromisoformat(r["from"])
+        b = datetime.fromisoformat(r["to"]) if r.get("to") else None
+        if a <= t and (b is None or t < b):
+            return r["p"]
+    return None

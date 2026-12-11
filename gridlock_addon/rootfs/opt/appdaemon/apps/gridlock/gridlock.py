@@ -1953,6 +1953,22 @@ class GridLock(hass.Hass):
         stored.update(core_bills.parse_measurements(nodes))
         cutoff = (now - timedelta(days=800)).strftime("%Y-%m-%dT%H:%M")
         self._save_json("meter_halfhours.json", {k: v for k, v in sorted(stored.items()) if k >= cutoff})
+        # The tariff's published half-hour rates over the same days, four
+        # days a call (Kraken answers at most 100 bands).
+        rates = self._load_json("tariff_rates.json", [])
+        rstart = (max(datetime.fromisoformat(r["from"]) for r in rates) - timedelta(days=2)) if rates else start
+        nodes = []
+        t = rstart
+        while t < now:
+            data = self._kraken(core_bills.KRAKEN_RATES, {"a": account_id, "m": mpan, "s": t.isoformat(),
+                                                          "e": min(now, t + timedelta(days=4)).isoformat()}, token)
+            nodes += [e["node"] for e in ((data["data"].get("applicableRates") or {}).get("edges") or [])
+                      if e.get("node")]
+            t += timedelta(days=4)
+        merged = {(r["from"], r.get("to")): r for r in rates}
+        for r in core_bills.parse_rates(nodes):
+            merged[(r["from"], r.get("to"))] = r
+        self._save_json("tariff_rates.json", sorted(merged.values(), key=lambda r: r["from"]))
 
     def _refresh_supplier_bills(self, kwargs):
         """The supplier's statements and ledger, the grid meter's and the
@@ -2073,12 +2089,15 @@ class GridLock(hass.Hass):
         sessions = core_bills.session_usage(self._free_sessions(), hourly)
         credits = core_bills.credit_audit(sessions, tx, today, tariff_start=self._tariff_start())
         halfhours = self._load_json("meter_halfhours.json", {})
-        hh_days = {}
-        for key, kwh in halfhours.items():
-            d = datetime.strptime(key, "%Y-%m-%dT%H:%M").replace(tzinfo=timezone.utc).astimezone(tz).date().isoformat()
-            x = hh_days.setdefault(d, [0.0, 0])
-            x[0] += kwh
-            x[1] += 1
+        rates = self._load_json("tariff_rates.json", [])
+        hh_days = {}   # date: [kWh, half-hours, cost or None]
+        if halfhours:
+            first = datetime.strptime(min(halfhours), "%Y-%m-%dT%H:%M").replace(tzinfo=timezone.utc).astimezone(tz).date()
+            for r in core_bills.half_hour_rows(halfhours, hourly, [], first, today, tz, rates):
+                x = hh_days.setdefault(r["date"], [0.0, 0, 0.0])
+                x[0] += r["kwh"]
+                x[1] += 1
+                x[2] = None if (x[2] is None or r["cost"] is None or r.get("tariff_rate_p") is None) else x[2] + r["cost"]
         periods = []
         for t in tx:
             if t.get("type") != "Charge" or t.get("is_reversed") or t.get("is_export") or not t.get("consumption"):
@@ -2091,10 +2110,14 @@ class GridLock(hass.Hass):
                 hh = hh_days.get(d.isoformat())
                 # The meter's own half-hours when the whole day is there (46 to 50
                 # across a clock change); else the integration's daily figure.
-                meter_kwh = (round(hh[0], 3) if hh and hh[1] >= 46 else v.get("meter_import_kwh"))
+                whole = bool(hh and hh[1] >= 46)
+                meter_kwh = round(hh[0], 3) if whole else v.get("meter_import_kwh")
+                # Priced half-hour by half-hour at the published rates when the
+                # whole day is there; else the supplier's own daily figure.
+                meter_cost = round(hh[2], 4) if whole and hh[2] is not None else v.get("meter_import_cost")
                 days.append({"date": d.isoformat(), "meter_kwh": meter_kwh,
                              "half_hours": hh[1] if hh else 0,
-                             "meter_cost": v.get("meter_import_cost"), "grid_kwh": v.get("grid_meter_kwh"),
+                             "meter_cost": meter_cost, "grid_kwh": v.get("grid_meter_kwh"),
                              "gridlock_kwh": core_bills._gl_kwh(v), "gridlock_cost": v.get("estimate_import")})
                 d += timedelta(days=1)
             audit = core_bills.audit_period(t, days, standing_p=self._standing_p_for(c["from"]))

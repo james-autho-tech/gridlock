@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.91.1 - 2026-12-11
+
+### Billing
+- Half-hours priced at the tariff's published rates; a peak half-hour EDF priced at off-peak is marked as a smart-charge slot
+- Audit's meter cost from those priced half-hours; usage only judged when every day of the period is costed (no false finding on a part-covered first bill)
+- Half-hourly CSV adds tariff rate, billed rate and smart-charge slot columns
+
 ## 3.91.0 - 2026-12-11
 
 ### Billing

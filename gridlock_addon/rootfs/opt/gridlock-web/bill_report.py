@@ -36,7 +36,8 @@ def load(engine_dir):
     return {"audit": _load(engine_dir, "bill_audit.json", {}),
             "halfhours": _load(engine_dir, "meter_halfhours.json", {}),
             "hourly": _load(engine_dir, "meter_hourly.json", {}),
-            "sessions": _load(engine_dir, "free_sessions.json", [])}
+            "sessions": _load(engine_dir, "free_sessions.json", []),
+            "rates": _load(engine_dir, "tariff_rates.json", [])}
 
 
 def _periods(audit, to=None):
@@ -99,12 +100,13 @@ def csv_text(data, kind, to=None):
                 w.writerow([p.get("to"), d.get("date"), d.get("half_hours"), d.get("meter_kwh"), d.get("grid_kwh"),
                             d.get("meter_cost"), d.get("gridlock_kwh"), d.get("gridlock_cost")])
     elif kind == "halfhours":
-        w.writerow(["bill_period_to", "start_local", "end_local", "kwh", "rate_p_per_kwh", "cost_gbp",
-                    "free_session", "free_session_type"])
+        w.writerow(["bill_period_to", "start_local", "end_local", "kwh", "tariff_rate_p_per_kwh",
+                    "billed_rate_p_per_kwh", "smart_charge_slot", "cost_gbp", "free_session", "free_session_type"])
         for p in _periods(audit, to):
             for r in core_bills.half_hour_rows(data["halfhours"], data["hourly"], data["sessions"],
-                                               p["from"], p["to"], TZ):
-                w.writerow([p.get("to"), r["start"], r["end"], r["kwh"], r["rate_p"], r["cost"],
+                                               p["from"], p["to"], TZ, data.get("rates")):
+                w.writerow([p.get("to"), r["start"], r["end"], r["kwh"], r["tariff_rate_p"], r["rate_p"],
+                            "yes" if r["smart_charge_slot"] else "", r["cost"],
                             r["free_session"] or "", r["free_source"] or ""])
     elif kind == "sessions":
         w.writerow(["type", "session", "start_local", "end_local", "hours", "meter_kwh", "value_gbp"])

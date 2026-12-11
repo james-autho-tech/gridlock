@@ -241,3 +241,21 @@ def test_half_hours_are_priced_from_the_hour_and_tagged_with_sessions():
     assert rows[0]["rate_p"] == 34.467 and rows[0]["free_session"] == "flextras_hours_202610241400"
     nxt = bills.half_hour_rows(hh, hourly, sessions, "2026-10-25", "2026-10-25", L)
     assert nxt[0]["rate_p"] == 6.66 and nxt[0]["free_session"] is None
+    rates = bills.parse_rates([
+        {"value": "34.46500", "validFrom": "2026-10-24T05:00:00+00:00", "validTo": "2026-10-24T22:00:00+00:00"},
+        {"value": "6.66000", "validFrom": "2026-10-24T22:00:00+00:00", "validTo": "2026-10-25T05:00:00+00:00"},
+        {"value": "6.66000", "validFrom": "2026-10-24T22:00:00+00:00", "validTo": "2026-10-25T05:00:00+00:00"}])
+    assert len(rates) == 2
+    priced = bills.half_hour_rows(hh, hourly, sessions, "2026-10-24", "2026-10-25", L, rates)
+    assert [(r["tariff_rate_p"], r["rate_p"], r["smart_charge_slot"]) for r in priced] == [
+        (34.465, 34.465, False), (34.465, 34.465, False), (6.66, 6.66, False)]
+    hourly["2026-10-24T13"]["cost"] = 0.2  # the supplier priced that peak hour at off-peak: a smart-charge slot
+    slot = bills.half_hour_rows(hh, hourly, sessions, "2026-10-24", "2026-10-24", L, rates)
+    assert slot[0]["rate_p"] == 6.66 and slot[0]["smart_charge_slot"] and slot[0]["tariff_rate_p"] == 34.465
+
+
+def test_usage_is_only_judged_when_every_day_is_costed():
+    charge = bills.parse_kraken_transactions(KRAKEN_NODES)[0]
+    days = [{"date": f"d{i}", "meter_kwh": 1811.97 / 30, "meter_cost": (60.0 if i == 0 else None)} for i in range(30)]
+    a = bills.audit_period(charge, days, 52.965)
+    assert a["meter_cost"] is None and not [f for f in a["findings"] if f["kind"] == "usage"]
