@@ -3893,8 +3893,11 @@ function renderSupplierBill(b) {
                  f.projected_days ? `${f.projected_days} still to come at the recent £${Number(f.average_daily_usage).toFixed(2)} a day` : '']
                 .filter(Boolean).join(', ');
   const factor = f.bill_factor ? ` Scaled by ${Number(f.bill_factor).toFixed(3)}: what the bill to ${esc(fmtShortDate(f.bill_factor_from))} charged for usage against the meter's own pricing.` : '';
+  const onNext = c => b.last_statement_to && c.date > String(b.last_statement_to).slice(0, 10);
   const credits = (b.credits_since_last_charge || []).map(c =>
-    `<tr><td>${esc(fmtShortDate(c.date))}</td><td>${esc(c.title)}</td><td style="text-align:right">${gbp(c.amount)}</td></tr>`).join('');
+    `<tr><td>${esc(fmtShortDate(c.date))}</td><td>${esc(c.title)}</td><td style="color:var(--dim)">${onNext(c) ? 'In your balance; on your next statement' : 'On your last statement'}</td><td style="text-align:right">${gbp(c.amount)}</td></tr>`).join('')
+    + (f.expected_credits || []).map(c =>
+    `<tr><td style="color:var(--dim)">Expected</td><td>${esc(c.title)}</td><td style="color:var(--dim)">Not posted yet; counted in the net</td><td style="text-align:right">${gbp(c.amount)}</td></tr>`).join('');
   const periods = (b.periods || []).map(p => `<tr>
       <td>${esc(fmtShortDate(p.from))} to ${esc(fmtShortDate(p.to))}<div style="color:var(--dim);font-size:11px">${p.days} days</div></td>
       <td style="text-align:right">${gbp(p.amount)}</td>
@@ -3919,7 +3922,7 @@ function renderSupplierBill(b) {
       ${f.balance !== undefined ? `<div class="gl-tile"><div class="lbl">Balance now / after the charge</div><div class="val num">${gbp(f.balance)} / ${gbp(f.projected_balance)}</div></div>` : ''}
     </div>
     ${b.next_payment_date ? `<div class="gl-sub">Next direct debit: ${esc(fmtShortDate(String(b.next_payment_date).slice(0, 10)))}.</div>` : ''}
-    ${credits ? `<div style="overflow-x:auto;margin-top:8px"><table class="gl-plan"><tr><th>Credited</th><th>For</th><th style="text-align:right">Amount</th></tr>${credits}</table></div>` : ''}
+    ${credits ? `<div style="overflow-x:auto;margin-top:8px"><table class="gl-plan"><tr><th>Credited</th><th>For</th><th>Where it shows</th><th style="text-align:right">Amount</th></tr>${credits}</table></div>` : ''}
     ${renderBillAudit(b)}
     <div class="gl-h" style="margin-top:16px">Past bills against GridLock</div>
     <div class="gl-sub">Each electricity charge your supplier posted, against the smart meter's half-hours priced at your tariff (smart-charge slots at off-peak) and GridLock's own estimate. GridLock counts import from the grid meter from 11 Dec 2026; before that it sampled grid power, which ran about 20% high, so those bills show "old count" rather than a false gap. kWh are the grid meter's against GridLock's count. Credits are what was posted during the period.</div>

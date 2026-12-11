@@ -252,11 +252,13 @@ def report_html(data, to=None):
     out.append("<h2>2. Credits owed and paid</h2>")
     smart = credits.get("smart_charging") or []
     if smart:
-        out.append("<h3>Smart charging saving (monthly)</h3><table><tr><th>Month</th><th>Status</th>"
+        out.append("<h3>Smart charging saving (£5 a month, paid the following month)</h3><table><tr><th>For</th><th>Status</th>"
                    "<th class=n>Credited</th><th>Posted</th></tr>")
         for m in smart:
             cls = {"ok": "ok", "missing": "bad", "pending": "pend"}.get(m["status"], "")
-            label = {"ok": "Credited", "missing": "Not credited", "pending": "Due this month"}.get(m["status"], m["status"])
+            due = datetime.strptime(m.get("paid_in") or m["month"], "%Y-%m").strftime("%B %Y")
+            label = {"ok": "Credited", "missing": f"Not credited (due first week of {due})",
+                     "pending": f"Due first week of {due}"}.get(m["status"], m["status"])
             out.append(f"<tr><td>{datetime.strptime(m['month'], '%Y-%m').strftime('%B %Y')}</td>"
                        f"<td class={cls}>{label}</td><td class=n>{_gbp(m.get('credited'))}</td>"
                        f"<td>{_date(m.get('date')) if m.get('date') else ''}</td></tr>")

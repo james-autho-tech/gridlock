@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.91.6 - 2026-12-11
+
+### Billing
+- Smart charging saving matched to the month before it's paid (EDF pays each month's £5 in the first week of the next): October's was not missing; this month's is expected and counted in the forecast
+- Credits show whether they're on the last statement or in the balance for the next one
+
 ## 3.91.5 - 2026-12-11
 
 ### Billing

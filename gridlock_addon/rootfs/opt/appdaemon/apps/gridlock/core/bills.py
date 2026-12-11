@@ -475,6 +475,7 @@ def parse_kraken_agreements(data):
 KWH_TOLERANCE = (0.01, 5.0)       # 1% and 5 kWh, both, before it's raised
 COST_TOLERANCE = (0.02, 2.0)      # 2% and £2
 STANDING_TOLERANCE = 0.10         # £
+SMART_SAVING_DUE_DAY = 15         # paid "around the first week of the following month"
 CREDIT_PENDING_DAYS = 45          # free-hour credits have taken five weeks
 CREDIT_REASONS = {
     "flextras_hours": ("FREE_ELECTRICITY_HOURS",),
@@ -523,9 +524,9 @@ def credit_audit(session_rows, transactions, today, tariff_start=None):
     Free sessions: per kind, the value of the meter's kWh in every session
     against every credit posted under that kind's reason codes. A shortfall
     only counts once the newest session is CREDIT_PENDING_DAYS old.
-    Smart charging: one saving a month (Kraken notes them
-    SMART_CHARGING_SAVINGS<MONTH><YY>), from the month after the EV tariff
-    started; the current month is pending."""
+    Smart charging: one saving for each month on the EV tariff, paid in the
+    first week of the next month and noted SMART_CHARGING_SAVINGS<MONTH><YY>
+    for the month it's paid in."""
     today = _d(today)
     credits = [t for t in transactions or [] if isinstance(t, dict) and t.get("type") == "Credit"
                and not t.get("is_reversed")]
@@ -554,17 +555,25 @@ def credit_audit(session_rows, transactions, today, tariff_start=None):
     notes = {str(c.get("note") or "").upper(): c for c in credits
              if (c.get("reason_code") or "") == "SMART_CHARGING_SAVING"}
     if tariff_start:
+        # EDF pays each month's saving in the first week of the next month,
+        # under the month it's paid in: October's is SMART_CHARGING_SAVINGS
+        # NOVEMBER26. Owed from the tariff's first month; overdue from the
+        # SMART_SAVING_DUE_DAY of the month after.
         start = _d(tariff_start)
-        y, m = (start.year + 1, 1) if start.month == 12 else (start.year, start.month + 1)
-        if start.day == 1:
-            y, m = start.year, start.month
+        y, m = start.year, start.month
         while (y, m) <= (today.year, today.month):
-            key = f"SMART_CHARGING_SAVINGS{MONTHS[m - 1]}{y % 100:02d}"
-            c = notes.get(key)
-            smart.append({"month": f"{y}-{m:02d}", "credited": c.get("amount") if c else None,
-                          "date": c.get("posted_date") if c else None,
-                          "status": "ok" if c else ("pending" if (y, m) == (today.year, today.month) else "missing")})
-            y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+            py, pm = (y + 1, 1) if m == 12 else (y, m + 1)
+            c = notes.get(f"SMART_CHARGING_SAVINGS{MONTHS[pm - 1]}{py % 100:02d}")
+            if c:
+                status = "ok"
+            elif today < date(py, pm, SMART_SAVING_DUE_DAY):
+                status = "pending"
+            else:
+                status = "missing"
+            smart.append({"month": f"{y}-{m:02d}", "paid_in": f"{py}-{pm:02d}",
+                          "credited": c.get("amount") if c else None,
+                          "date": c.get("posted_date") if c else None, "status": status})
+            y, m = py, pm
     return {"free_sessions": kinds, "smart_charging": smart}
 
 

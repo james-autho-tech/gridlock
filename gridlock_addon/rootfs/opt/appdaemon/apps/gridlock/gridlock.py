@@ -2314,7 +2314,10 @@ class GridLock(hass.Hass):
         smart = {m["month"]: m for m in (audit.get("credits") or {}).get("smart_charging") or []}
         saving = float(self.args.get("smart_charging_saving_gbp", 5.0))
         if smart and saving > 0 and (smart.get(this_month) or {}).get("status") != "ok":
-            expected.append({"title": "Smart charging saving (expected)", "amount": saving})
+            # This month's saving, paid in the first week of next month.
+            expected.append({"title": f"Smart charging saving for {today.strftime('%B')} "
+                                      f"(due early {(today.replace(day=28) + timedelta(days=4)).strftime('%B')})",
+                             "amount": saving})
         fc = core_bills.forecast_next(periods, self.savings_history, today, standing,
                                       today_estimate=self.tracked_import_cost_today,
                                       credits_since=credits_total, balance=balance, factor=factor,
@@ -2343,6 +2346,9 @@ class GridLock(hass.Hass):
                  "device_class": "monetary", "icon": "mdi:receipt-text-outline",
                  "forecast": fc, "periods": list(reversed(rows))[:12],
                  "credits_since_last_charge": credits,
+                 # Credits posted after this date aren't on a statement yet.
+                 "last_statement_to": max((b.get("to_date") for b in self.supplier_bills.get("bills") or []
+                                           if b.get("to_date")), default=None),
                  "next_payment_date": (self.get_state(self.ent_next_payment, attribute="next_payment_date")
                                        if self.ent_next_payment else None),
                  "kwh_check": list(reversed(kwh_days)),

@@ -185,11 +185,14 @@ def test_charge_periods_prefer_the_billed_dates():
     assert p[0]["from"] == "2026-10-30" and p[0]["billed_kwh"] == 1811.97
 
 
-def test_smart_charging_months_flag_the_missing_one():
+def test_smart_charging_saving_is_paid_the_month_after():
     tx = bills.parse_kraken_transactions(KRAKEN_NODES)
     a = bills.credit_audit([], tx, "2026-12-11", tariff_start="2026-10-01")
-    assert [(m["month"], m["status"]) for m in a["smart_charging"]] == [
-        ("2026-10", "missing"), ("2026-11", "ok"), ("2026-12", "ok")]
+    # October's is paid in November, November's in December, December's due in January
+    assert [(m["month"], m["status"], m["date"]) for m in a["smart_charging"]] == [
+        ("2026-10", "ok", "2026-11-09"), ("2026-11", "ok", "2026-12-06"), ("2026-12", "pending", None)]
+    late = bills.credit_audit([], tx[:2], "2027-01-20", tariff_start="2026-10-01")
+    assert [m["status"] for m in late["smart_charging"]] == ["ok", "missing", "missing", "pending"]
 
 
 def test_free_hours_owed_against_credited():
