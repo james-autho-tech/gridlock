@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.91.2 - 2026-12-11
+
+### Billing
+- Tariff rates fetched back to the oldest half-hour held, not only the last few days
+
 ## 3.91.1 - 2026-12-11
 
 ### Billing

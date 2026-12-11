@@ -1956,7 +1956,13 @@ class GridLock(hass.Hass):
         # The tariff's published half-hour rates over the same days, four
         # days a call (Kraken answers at most 100 bands).
         rates = self._load_json("tariff_rates.json", [])
-        rstart = (max(datetime.fromisoformat(r["from"]) for r in rates) - timedelta(days=2)) if rates else start
+        first_hh = (datetime.strptime(min(stored), "%Y-%m-%dT%H:%M").replace(tzinfo=timezone.utc)
+                    if stored else start)
+        held_from = min((datetime.fromisoformat(r["from"]) for r in rates), default=None)
+        # From the oldest half-hour held until the rates cover it, then only
+        # the last couple of days.
+        rstart = (max(datetime.fromisoformat(r["from"]) for r in rates) - timedelta(days=2)
+                  if held_from is not None and held_from <= first_hh else first_hh)
         nodes = []
         t = rstart
         while t < now:
