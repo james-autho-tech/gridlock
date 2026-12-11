@@ -235,9 +235,9 @@ def report_html(data, to=None):
                 f"half-hours at your tariff {_gbp(p.get('meter_cost'))} ({_signed(diff)}).")
         gap = p.get("unrecorded_slot_gbp")
         if diff < -1 and gap and -diff <= gap + 1:
-            line += (f" Explained: {p.get('unrecorded_slot_kwh'):.1f} kWh fell in peak hours before the first "
-                     f"smart-charge slot on record ({_when(p.get('slot_records_from'))}); EDF billed slots at "
-                     f"off-peak, worth up to {_gbp(gap)}.")
+            line += (f" Explained: {p.get('unrecorded_slot_kwh'):.1f} kWh fell in peak hours on days with no "
+                     f"smart-charge slots on record ({', '.join(_date(x) for x in p.get('unrecorded_slot_days') or [])}); "
+                     f"EDF bills slots at off-peak, so those could be worth up to {_gbp(gap)}.")
         elif abs(diff) <= 1:
             line += " Reconciles."
         notes.append(f"<li>{_e(line)}</li>")

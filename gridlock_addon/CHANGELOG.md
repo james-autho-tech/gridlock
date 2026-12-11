@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.91.4 - 2026-12-11
+
+### Billing
+- Smart-charge slot records judged a day at a time (the records have gaps, e.g. 29 Sep to 4 Oct), and the report names the days with none
+
 ## 3.91.3 - 2026-12-11
 
 ### Billing

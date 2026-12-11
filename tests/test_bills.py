@@ -254,9 +254,11 @@ def test_half_hours_are_priced_from_the_hour_and_tagged_with_sessions():
                               [{"start": "2026-10-24T13:30:00+00:00", "end": "2026-10-24T14:00:00+00:00"}])
     assert slots == [{"start": "2026-10-24T13:30:00+00:00", "end": "2026-10-24T14:00:00+00:00"}]
     slot = bills.half_hour_rows(hh, hourly, sessions, "2026-10-24", "2026-10-24", L, rates, slots)
-    # 14:00 local isn't in the slot and comes before the first slot held; 14:30 is in it
+    # 14:00 local isn't in the slot, 14:30 is; the day has a slot on record
     assert [(r["rate_p"], r["smart_charge_slot"], r["slots_known"]) for r in slot] == [
-        (34.465, False, False), (6.66, True, True)]
+        (34.465, False, True), (6.66, True, True)]
+    other = bills.half_hour_rows(hh, hourly, sessions, "2026-10-25", "2026-10-25", L, rates, slots)
+    assert [r["slots_known"] for r in other] == [False]
 
 
 def test_usage_is_only_judged_when_every_day_is_costed():

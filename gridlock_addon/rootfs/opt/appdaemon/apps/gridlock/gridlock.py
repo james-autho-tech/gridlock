@@ -2163,7 +2163,8 @@ class GridLock(hass.Hass):
             audit["unrecorded_slot_kwh"] = round(unknown, 2)
             if unknown > 0.5 and cheapest is not None and dearest is not None:
                 audit["unrecorded_slot_gbp"] = round(unknown * (dearest - cheapest) / 100, 2)
-            audit["slot_records_from"] = slots[0]["start"] if slots else None
+            audit["unrecorded_slot_days"] = [x["date"] for x in days
+                                             if (hh_days.get(x["date"]) or [0, 0, 0, 0.0])[3] > 0.5]
             periods.append(audit)
         periods.sort(key=lambda a: a["from"] or "", reverse=True)
         shortfalls = [{"kind": "credit", "amount": k["short"],

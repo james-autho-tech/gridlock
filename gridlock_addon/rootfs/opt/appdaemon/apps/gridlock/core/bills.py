@@ -653,9 +653,9 @@ def half_hour_rows(halfhours, hourly, sessions, day_from, day_to, tz, rates=None
 
     The billed rate is the published one, except a peak half-hour inside a
     smart-charge slot (slots: merge_slots() output), which the supplier
-    bills at the off-peak rate. slots_known says whether slot records
-    reach back to that half-hour: before the first one held, a peak
-    half-hour may have been a slot nobody recorded. Free sessions are
+    bills at the off-peak rate. slots_known says whether any slot is on
+    record for that day: on a day with none, a peak half-hour may have been
+    a slot nobody recorded. Free sessions are
     billed at the normal rate and credited later, so they're only tagged.
     Without published rates, the rate the supplier's hourly figures imply."""
     rates = rates or []
@@ -664,7 +664,14 @@ def half_hour_rows(halfhours, hourly, sessions, day_from, day_to, tz, rates=None
                 datetime.fromisoformat(s["end"]).astimezone(timezone.utc), s)
                for s in sessions or [] if s.get("start") and s.get("end")]
     slot_w = [(datetime.fromisoformat(w["start"]), datetime.fromisoformat(w["end"])) for w in slots or []]
-    first_slot = slot_w[0][0] if slot_w else None
+    # Days with any slot on record. The records have gaps (the integration
+    # wasn't keeping them yet), so coverage is judged a day at a time.
+    covered = set()
+    for s0, s1 in slot_w:
+        x = s0
+        while x < s1:
+            covered.add(x.astimezone(tz).date())
+            x += timedelta(minutes=30)
     a, b = _d(day_from), _d(day_to)
     rows = []
     for key in sorted(halfhours):
@@ -690,7 +697,7 @@ def half_hour_rows(halfhours, hourly, sessions, day_from, day_to, tz, rates=None
                      "tariff_rate_p": tariff,
                      "rate_p": round(rate, 3) if rate is not None else None,
                      "smart_charge_slot": slot,
-                     "slots_known": first_slot is not None and t >= first_slot,
+                     "slots_known": local.date() in covered,
                      "cost": round(kwh * rate / 100, 4) if rate is not None else None,
                      "free_session": (free or {}).get("code"), "free_source": (free or {}).get("source")})
     return rows
