@@ -3862,7 +3862,7 @@ function renderBillAudit(b) {
   const gbp = v => (v === null || v === undefined) ? '' : `£${Number(v).toFixed(2)}`;
   const items = [];
   audit.forEach(a => (a.findings || []).forEach(f => items.push(
-    `<li><b>${esc(fmtShortDate(a.from))} to ${esc(fmtShortDate(a.to))}:</b> ${esc(f.detail)} <a href="bill-report?to=${encodeURIComponent(a.to)}" target="_blank">Report</a></li>`)));
+    `<li><b>${esc(fmtShortDate(a.from))} to ${esc(fmtShortDate(a.to))}:</b> ${esc(f.detail)} <a href="bill-report?to=${encodeURIComponent(a.to)}" target="_blank" style="color:var(--cyan)">Report</a></li>`)));
   (b.account_findings || []).forEach(f => items.push(`<li>${esc(f.detail)}</li>`));
   const total = audit.reduce((s, a) => s + (a.findings || []).reduce((t, f) => t + (Number(f.amount) || 0), 0), 0)
     + (b.account_findings || []).reduce((t, f) => t + (Number(f.amount) || 0), 0);
@@ -3898,13 +3898,15 @@ function renderSupplierBill(b) {
   const periods = (b.periods || []).map(p => `<tr>
       <td>${esc(fmtShortDate(p.from))} to ${esc(fmtShortDate(p.to))}<div style="color:var(--dim);font-size:11px">${p.days} days</div></td>
       <td style="text-align:right">${gbp(p.amount)}</td>
-      <td style="text-align:right">${gbp(p.meter_cost)}${p.meter_cost === null && p.meter_days ? `<div style="color:var(--dim);font-size:11px">${p.meter_days} of ${p.days} days</div>` : ''}</td>
-      <td style="text-align:right">${gbp(p.gridlock_estimate)}</td>
-      <td style="text-align:right;color:${diffColor(p.gridlock_diff)}">${signed(p.gridlock_diff)}${pct(p.gridlock_diff_pct)}</td>
+      <td style="text-align:right">${gbp(p.meter_cost)}${p.meter_cost === null && p.meter_days ? `<div style="color:var(--dim);font-size:11px">${p.meter_days} of ${p.days} days</div>` : ''}${p.meter_note ? `<div style="color:var(--dim);font-size:11px;max-width:260px;margin-left:auto;white-space:normal">${esc(p.meter_note)}</div>` : ''}</td>
+      ${p.gridlock_old_count
+        ? `<td colspan="2" style="text-align:right;color:var(--dim);font-size:12px">Old count, not compared</td>`
+        : `<td style="text-align:right">${gbp(p.gridlock_estimate)}</td>
+      <td style="text-align:right;color:${diffColor(p.gridlock_diff)}">${signed(p.gridlock_diff)}${pct(p.gridlock_diff_pct)}</td>`}
       <td style="text-align:right">${kwh(p.grid_meter_kwh)}</td>
-      <td style="text-align:right">${kwh(p.gridlock_kwh)}${p.kwh_diff_pct !== undefined ? `<div style="color:${diffColor(p.kwh_diff_pct)};font-size:11px">${p.kwh_diff_pct > 0 ? '+' : ''}${Number(p.kwh_diff_pct).toFixed(0)}%</div>` : ''}</td>
+      <td style="text-align:right">${p.gridlock_old_count ? '<span style="color:var(--dim)">-</span>' : `${kwh(p.gridlock_kwh)}${p.kwh_diff_pct !== undefined ? `<div style="color:${diffColor(p.kwh_diff_pct)};font-size:11px">${p.kwh_diff_pct > 0 ? '+' : ''}${Number(p.kwh_diff_pct).toFixed(0)}%</div>` : ''}`}</td>
       <td style="text-align:right">${gbp((p.credits || []).reduce((a, c) => a + (Number(c.amount) || 0), 0) || null)}</td>
-      <td><a href="bill-report?to=${encodeURIComponent(p.to)}" target="_blank">Report</a></td>
+      <td><a href="bill-report?to=${encodeURIComponent(p.to)}" target="_blank" style="color:var(--cyan)">Report</a></td>
     </tr>`).join('');
   return `<div class="gl-wrap">
     <div class="gl-h">Next bill</div>
@@ -3920,7 +3922,7 @@ function renderSupplierBill(b) {
     ${credits ? `<div style="overflow-x:auto;margin-top:8px"><table class="gl-plan"><tr><th>Credited</th><th>For</th><th style="text-align:right">Amount</th></tr>${credits}</table></div>` : ''}
     ${renderBillAudit(b)}
     <div class="gl-h" style="margin-top:16px">Past bills against GridLock</div>
-    <div class="gl-sub">Each electricity charge your supplier posted, against the meter's own pricing of the same days and GridLock's estimate. kWh are the grid meter's against GridLock's count. Credits are what was posted during the period.</div>
+    <div class="gl-sub">Each electricity charge your supplier posted, against the smart meter's half-hours priced at your tariff (smart-charge slots at off-peak) and GridLock's own estimate. GridLock counts import from the grid meter from 11 Dec 2026; before that it sampled grid power, which ran about 20% high, so those bills show "old count" rather than a false gap. kWh are the grid meter's against GridLock's count. Credits are what was posted during the period.</div>
     <div style="overflow-x:auto;margin-top:8px"><table class="gl-plan">
       <tr><th>Period</th><th style="text-align:right">Charged</th><th style="text-align:right">Meter</th><th style="text-align:right">GridLock</th><th style="text-align:right">GridLock vs bill</th><th style="text-align:right">Meter kWh</th><th style="text-align:right">GridLock kWh</th><th style="text-align:right">Credits</th><th></th></tr>
       ${periods}

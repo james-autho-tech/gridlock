@@ -1555,7 +1555,8 @@ class GridLock(hass.Hass):
             ({"date": d, "bill_total": round(v["bill_import"] - (v.get("bill_export") or 0.0), 2),
               "estimate_total": round(v["estimate_import"] - v.get("estimate_export", 0.0), 2)}
              for d, v in self.savings_history.items()
-             if v.get("bill_import") is not None and "estimate_import" in v),
+             if v.get("bill_import") is not None and "estimate_import" in v
+             and core_bills.counted_from_meter(v)),
             key=lambda p: p["date"])[-28:]
 
         # Month-to-date total — every fully-rolled day this calendar month
@@ -1570,7 +1571,8 @@ class GridLock(hass.Hass):
             except ValueError:
                 continue
             if (dt.year == now.year and dt.month == now.month
-                    and v.get("bill_import") is not None and "estimate_import" in v):
+                    and v.get("bill_import") is not None and "estimate_import" in v
+                    and core_bills.counted_from_meter(v)):
                 month_bill_total += v["bill_import"] - (v.get("bill_export") or 0.0)
                 month_estimate_total += v["estimate_import"] - v.get("estimate_export", 0.0)
                 have_month_data = True
@@ -1660,6 +1662,9 @@ class GridLock(hass.Hass):
         self.tracked_onpeak_cost_today = state.get("onpeak_cost", 0.0)
         self._backtest_import_kwh = state.get("backtest_import_kwh") or [0.0] * 48
         self._backtest_export_kwh = state.get("backtest_export_kwh") or [0.0] * 48
+        # A day already part-counted from sampled power stays that way. The
+        # day this version first runs was, until it started.
+        self._count_method_today = state.get("count_method", "power")
         # Where the grid counters stood at the last tick, so a restart picks
         # up the kWh that went through while it was down (within MAX_GAP).
         for which, last in (state.get("grid_counter_last") or {}).items():
@@ -1680,6 +1685,7 @@ class GridLock(hass.Hass):
             "onpeak_kwh": self.tracked_onpeak_kwh_today,
             "offpeak_cost": self.tracked_offpeak_cost_today,
             "onpeak_cost": self.tracked_onpeak_cost_today,
+            "count_method": self._count_method_today,
             "grid_counter_last": {k: [v[0].isoformat(), v[1]]
                                   for k, v in self._grid_counter_last.items() if v}})
 
@@ -1706,6 +1712,7 @@ class GridLock(hass.Hass):
             "bill_import": bill_import, "bill_export": bill_export,
             "estimate_import": round(self.tracked_import_cost_today, 4),
             "import_kwh": round(self.tracked_import_kwh_today, 3),
+            "count_method": self._count_method_today,
             "estimate_export": round(self.tracked_export_value_today, 4),
             "offpeak_import_kwh": round(self.tracked_offpeak_kwh_today, 3),
             "onpeak_import_kwh": round(self.tracked_onpeak_kwh_today, 3),
@@ -1715,6 +1722,7 @@ class GridLock(hass.Hass):
         self.savings_history = dict(list(self.savings_history.items())[-400:])
         self._save_json("savings_history.json", self.savings_history)
         self.cost_tracking_day = today_iso
+        self._count_method_today = "meter"
         self.tracked_import_cost_today = 0.0
         self.tracked_export_value_today = 0.0
         self.tracked_import_kwh_today = 0.0
@@ -2302,7 +2310,6 @@ class GridLock(hass.Hass):
         factor, factor_from = core_bills.bill_factor(rows)
         # The smart-charging tariff's monthly saving: expected until it's posted.
         expected = []
-        audit = getattr(self, "_bill_audit", None) or self._load_json("bill_audit.json", {})
         this_month = today.strftime("%Y-%m")
         smart = {m["month"]: m for m in (audit.get("credits") or {}).get("smart_charging") or []}
         saving = float(self.args.get("smart_charging_saving_gbp", 5.0))
@@ -2314,8 +2321,17 @@ class GridLock(hass.Hass):
                                       expected_credits=expected)
         if fc:
             fc["bill_factor_from"] = factor_from
+        audit = getattr(self, "_bill_audit", None) or self._load_json("bill_audit.json", {})
+        by_to = {a.get("to"): a for a in audit.get("periods") or []}
         for p in rows:
             _, p["credits"] = core_bills.credits_between(tx, p["from"], p["to"])
+            a = by_to.get(p["to"]) or {}
+            p["usage_diff"] = a.get("usage_diff")
+            if a.get("unrecorded_slot_gbp") and (a.get("usage_diff") or 0) < -1 \
+                    and -a["usage_diff"] <= a["unrecorded_slot_gbp"] + 1:
+                p["meter_note"] = (f"Meter £{-a['usage_diff']:.2f} above the bill: no smart-charge slots on "
+                                   f"record for {', '.join(a.get('unrecorded_slot_days') or [])}, which EDF "
+                                   f"bills at off-peak")
         kwh_days = []
         for i in range(1, 15):
             d = (today - timedelta(days=i)).isoformat()
@@ -2346,6 +2362,9 @@ class GridLock(hass.Hass):
         slot_idx = now.hour * 2 + (1 if now.minute >= 30 else 0)
         imp = self._grid_counter_step("import", now)
         exp = self._grid_counter_step("export", now)
+        if imp is False:
+            # A day with any sampled-power tick isn't a meter count.
+            self._count_method_today = "power"
         if imp is not False:
             # Counted from the meter's own kWh, priced at the rate in force
             # now (the supplier's, smart-charge slots included).

@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.91.5 - 2026-12-11
+
+### Billing
+- Each day records how GridLock counted it; days counted from sampled power (before 3.91, about 20% high) are never compared with a bill or the meter, and show as "old count" instead of a false £40 gap
+- Forecast scales GridLock's own estimate only by days counted the same way
+- Past bills: the meter column explains a gap from days with no smart-charge slots on record
+- Report links readable on the dark dashboard
+
 ## 3.91.4 - 2026-12-11
 
 ### Billing

@@ -199,6 +199,13 @@ def _days(a, b):
         a += timedelta(days=1)
 
 
+def counted_from_meter(v):
+    """Whether GridLock counted that day's import from the grid meter's kWh
+    counter (from 3.91.5; earlier days were sampled grid power and ran about
+    20% high, so they're never compared with anything)."""
+    return (v or {}).get("count_method") == "meter"
+
+
 def _gl_kwh(v):
     if "import_kwh" in v:
         return _f(v.get("import_kwh"))
@@ -226,7 +233,7 @@ def compare_period(period, history, standing_gbp):
         v = history.get(d) or {}
         day_standing = _f(v.get("meter_standing"))
         standing += day_standing if day_standing is not None else (standing_gbp or 0.0)
-        if v.get("estimate_import") is not None:
+        if v.get("estimate_import") is not None and counted_from_meter(v):
             est += v["estimate_import"]
             est_days += 1
             gl_kwh += _gl_kwh(v) or 0.0
@@ -239,8 +246,11 @@ def compare_period(period, history, standing_gbp):
             grid_days += 1
     row = {**period, "days": len(days),
            "gridlock_days": est_days,
-           "gridlock_estimate": round(est + standing, 2) if est_days else None,
-           "gridlock_kwh": round(gl_kwh, 1) if est_days else None,
+           # Only a period GridLock counted from the meter throughout: a part
+           # count would read as a gap that isn't there.
+           "gridlock_estimate": round(est + standing, 2) if est_days == len(days) else None,
+           "gridlock_kwh": round(gl_kwh, 1) if est_days == len(days) else None,
+           "gridlock_old_count": est_days < len(days),
            "standing": round(standing, 2),
            "meter_days": m_days,
            "meter_usage": round(m_cost, 2) if m_days == len(days) else None,
@@ -272,16 +282,19 @@ def bill_factor(rows):
     return None, None
 
 
-def calibration(history, today):
+def calibration(history, today, from_meter=True):
     """How far GridLock's usage estimate runs from the meter's cost over recent
-    days that have both: meter / estimate (1.0 = agrees), and the day count.
-    (None, n) when too few days to say."""
+    days that have both and were counted the same way (from_meter):
+    meter / estimate (1.0 = agrees), and the day count. (None, n) when too
+    few days to say."""
     today = _d(today)
     est = met = 0.0
     n = 0
     for i in range(1, CALIBRATION_DAYS + 1):
         v = history.get((today - timedelta(days=i)).isoformat()) or {}
         if v.get("meter_import_cost") is None or not v.get("estimate_import"):
+            continue
+        if counted_from_meter(v) != from_meter:
             continue
         est += v["estimate_import"]
         met += v["meter_import_cost"]
@@ -314,14 +327,16 @@ def forecast_next(periods, history, today, standing_gbp, today_estimate=None,
     end = _add_month(last_to)
     if end < today:
         end = today
-    cal, cal_days = calibration(history, today)
+    cal, cal_days = calibration(history, today, True)
+    cal_old, _ = calibration(history, today, False)
 
     def known(d):
         v = history.get(d) or {}
         if v.get("meter_import_cost") is not None:
             return v["meter_import_cost"], "meter"
         if v.get("estimate_import") is not None:
-            return v["estimate_import"] * (cal or 1.0), "estimate"
+            # Scaled by how GridLock's estimates counted the same way have run.
+            return v["estimate_import"] * ((cal if counted_from_meter(v) else cal_old) or 1.0), "estimate"
         return None, None
 
     recent = []

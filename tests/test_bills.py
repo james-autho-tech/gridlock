@@ -83,7 +83,7 @@ def _history(start, n, est, meter=None, standing=0.53, kwh=40.0):
     h = {}
     for i in range(n):
         d = (date.fromisoformat(start) + timedelta(days=i)).isoformat()
-        h[d] = {"estimate_import": est, "import_kwh": kwh, "grid_meter_kwh": kwh * 0.9}
+        h[d] = {"estimate_import": est, "import_kwh": kwh, "grid_meter_kwh": kwh * 0.9, "count_method": "meter"}
         if meter is not None:
             h[d].update({"meter_import_cost": meter, "meter_import_kwh": kwh * 0.9, "meter_standing": standing})
     return h
@@ -266,3 +266,16 @@ def test_usage_is_only_judged_when_every_day_is_costed():
     days = [{"date": f"d{i}", "meter_kwh": 1811.97 / 30, "meter_cost": (60.0 if i == 0 else None)} for i in range(30)]
     a = bills.audit_period(charge, days, 52.965)
     assert a["meter_cost"] is None and not [f for f in a["findings"] if f["kind"] == "usage"]
+
+
+def test_old_counts_are_never_compared_or_mixed_into_calibration():
+    h = _history("2026-10-01", 28, 3.0)
+    for d in list(h)[:5]:
+        h[d]["count_method"] = "power"
+    row = bills.compare_period({"from": "2026-10-01", "to": "2026-10-28", "amount": 97.41}, h, 0.5)
+    assert row["gridlock_estimate"] is None and row["gridlock_old_count"] and "gridlock_diff" not in row
+    old = _history("2026-11-20", 10, 4.0, meter=3.0)
+    for v in old.values():
+        v["count_method"] = "power"
+    assert bills.calibration(old, "2026-12-01")[0] is None
+    assert abs(bills.calibration(old, "2026-12-01", from_meter=False)[0] - 0.75) < 1e-9
