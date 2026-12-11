@@ -2306,6 +2306,7 @@ class GridLock(hass.Hass):
         standing = self.get_float_state(self.ent_daily_standing_charge, 0.0)
         credits_total, credits = core_bills.credits_between(tx, periods[-1]["to"])
         balance = self.get_float_state(self.ent_account_balance, None) if self.ent_account_balance else None
+        audit = getattr(self, "_bill_audit", None) or self._load_json("bill_audit.json", {})
         rows = [core_bills.compare_period(p, self.savings_history, standing) for p in periods]
         factor, factor_from = core_bills.bill_factor(rows)
         # The smart-charging tariff's monthly saving: expected until it's posted.
@@ -2324,7 +2325,6 @@ class GridLock(hass.Hass):
                                       expected_credits=expected)
         if fc:
             fc["bill_factor_from"] = factor_from
-        audit = getattr(self, "_bill_audit", None) or self._load_json("bill_audit.json", {})
         by_to = {a.get("to"): a for a in audit.get("periods") or []}
         for p in rows:
             _, p["credits"] = core_bills.credits_between(tx, p["from"], p["to"])

@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.91.7 - 2026-12-11
+
+### Fixes
+- Bill sensor stopped updating since 3.91.5 (audit read before it was loaded)
+
 ## 3.91.6 - 2026-12-11
 
 ### Billing

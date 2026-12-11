@@ -1472,3 +1472,25 @@ def test_legionella_waits_for_the_night_run_when_hot_water_is_night_only(engine)
     g._publish_thermal_forecast(g.get_now())
     hw = {z["name"]: z for z in g.published["sensor.gridlock_gridwarm"]["attributes"]["zones"]}["Hot water"]
     assert hw["dhw"]["legionella"]["phase"] == "due"
+
+
+def test_publish_bill_runs_and_expects_the_smart_charging_saving(engine):
+    # 3.91.5 to 3.91.6 read the audit before assigning it, so the bill
+    # sensor stopped updating on a live install.
+    g, _ = engine
+    g.supplier_bills = {"transactions": [
+        {"type": "Charge", "title": "Electricity", "amount": 146.57, "posted_date": "2026-11-27", "is_reversed": False},
+        {"type": "Charge", "title": "Electricity", "amount": 97.41, "posted_date": "2026-10-28", "is_reversed": False},
+    ], "bills": [{"from_date": "2026-10-01", "to_date": "2026-11-27"}]}
+    g.ent_daily_standing_charge = "sensor.standing"
+    g.states["sensor.standing"] = {"state": "0.52965", "attributes": {}}
+    g.ent_account_balance = None
+    g.ent_next_payment = None
+    g.savings_history = {}
+    g.args = {}
+    g.tracked_import_cost_today = 1.0
+    g._bill_audit = {"credits": {"smart_charging": [
+        {"month": "2026-10", "status": "ok"}, {"month": "2026-11", "status": "ok"}]}, "periods": []}
+    g._publish_bill(datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc))
+    attrs = g.published["sensor.gridlock_bill"]["attributes"]
+    assert any("December" in e["title"] for e in attrs["forecast"].get("expected_credits") or [])
