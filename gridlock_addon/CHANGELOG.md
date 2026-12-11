@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.91.9 - 2026-12-11
+
+### Fixes
+- Heat pump diagnostics sensor still carried its old bulky attributes after 3.91.8 (state update merged instead of replacing)
+
 ## 3.91.8 - 2026-12-11
 
 ### Performance

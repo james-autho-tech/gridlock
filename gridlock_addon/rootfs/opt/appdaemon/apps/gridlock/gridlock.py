@@ -7541,7 +7541,9 @@ class GridLock(hass.Hass):
                                    "icon": "mdi:heat-pump-outline",
                                    "watched_count": len(entities),
                                    "changing_count": len(sessions),
-                                   "external_events": self.heatpump_events[-20:]})
+                                   "external_events": self.heatpump_events[-20:]},
+                       # set_state merges by default, which kept the old bulky keys
+                       replace=True)
 
     def _load_circuit_state(self):
         state = self._load_json("circuit_state.json", {})
