@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.91.0 - 2026-12-11
+
+### Billing
+- Import counted from the inverter's grid kWh counters, not grid power sampled every 5 minutes (which ran 15 to 20% above the meter)
+- EDF: ledger, statements, tariff and the smart meter's half-hours read every 6 hours, with the integration's API key asked for at the time and never stored
+- Next bill: the charge EDF should post for the current period, from the smart meter's priced days, recent days' average and the standing charge, scaled by how the last bill compared with the meter; credits since the last charge and the monthly smart charging saving until it's posted
+- Past charges against the meter's figures and GridLock's estimate
+- Billing audit: billed kWh against the meter's half-hours, billed standing charge against the tariff, free hours and Power Perks owed against credited, smart charging saving month by month
+- Printable billing report (save as PDF) and CSVs: bills, daily, half-hourly, free sessions, credits, smart charging
+- Daily bill reconciliation fed from EDF's previous-day cost, past days backfilled from its statistics
+- `sensor.gridlock_bill`
+
 ## 3.90.0 - 2026-12-06
 
 ### GridWarm

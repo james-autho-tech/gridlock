@@ -78,10 +78,25 @@ shortcut once enabled. Tabs:
   actual), plus battery health, risk profile comparison, carbon
   intensity, learned load profile, Storm Watch, SSEN Power Track, and
   Saving Sessions.
-- **Billing** — daily real grid spend history, and Bill reconciliation
-  (GridLock's own live-tracked cost estimate against the real bill
-  entity from your Octopus integration, month-to-date totals, and a
-  breakdown by tagged circuit or off-peak/on-peak split).
+- **Billing**: on EDF, the next bill (the charge EDF should post for the
+  current period, from the smart meter's priced days so far plus recent
+  days' average, standing charge, credits since the last charge and the
+  monthly smart charging saving until it's posted), every past charge
+  against the meter and GridLock's own estimate, and a billing audit:
+  billed kWh against the smart meter's half-hours, billed standing charge
+  against the tariff, free-hour and Power Perks credits owed against paid,
+  and the smart charging saving month by month. "Billing report" opens a
+  printable report to save as a PDF and send to EDF; the CSVs hold every
+  figure behind it, down to each half-hour. GridLock reads EDF's ledger
+  every 6 hours with the EDF integration's API key, asked for at the
+  moment of reading and never stored. Then daily real grid spend history,
+  and Bill reconciliation (GridLock's estimate against the supplier's own
+  figures for the same day, month-to-date totals, and a breakdown by
+  tagged circuit or off-peak/on-peak split). GridLock counts import from
+  the inverter's grid kWh counters (`grid_import_energy_entity`,
+  `grid_export_energy_entity`, found automatically on Sigenergy), not
+  from sampled grid power. `smart_charging_saving_gbp` (default 5) is the
+  monthly saving to expect.
 - **Circuits** — only shown once at least one power circuit is
   detected (see below); live draw and daily energy history per
   circuit.

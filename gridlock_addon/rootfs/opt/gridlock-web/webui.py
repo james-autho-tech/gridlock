@@ -25,6 +25,7 @@ from core import flex_loads as core_flex  # noqa: E402
 from core import flextras as core_flextras  # noqa: E402
 from core import cop_report as core_cop  # noqa: E402
 from core import daily_summary as core_summary  # noqa: E402
+import bill_report  # noqa: E402 - beside this file
 
 SUPERVISOR_TOKEN = os.environ["SUPERVISOR_TOKEN"]
 PORT = 8099
@@ -507,6 +508,7 @@ def build_status():
     compare = get("sensor.gridlock_tariff_compare") or {}
     net = get("sensor.gridlock_calculated_net_cost_today") or {}
     savings = get("sensor.gridlock_savings") or {}
+    supplier_bill = get("sensor.gridlock_bill")
     ev_dispatch = get("sensor.gridlock_ev_dispatch_kwh") or {}
     decision_log = get("sensor.gridlock_decision_log") or {}
     solar = get("sensor.gridlock_solar_forecast") or {}
@@ -659,6 +661,9 @@ def build_status():
         "bill_reconciliation_history": savings.get("attributes", {}).get("bill_reconciliation_history") or [],
         "bill_breakdown": savings.get("attributes", {}).get("bill_breakdown"),
         "bill_month_to_date": savings.get("attributes", {}).get("bill_month_to_date"),
+        # None until the engine has read the supplier's ledger, so the card
+        # stays hidden on installs without one.
+        "supplier_bill": (supplier_bill or {}).get("attributes") if supplier_bill else None,
         "load_mgmt": ({
             # Live, from the grid sensor right now -- the engine's own
             # figure only updates every 5-minute tick, so the fuse bar and
@@ -3851,6 +3856,78 @@ function renderBillReconciliationChart(data) {
 // Reuses the .gl-circuits/.gl-circuit-row bar-list styling (renderCircuits)
 // for the most recent day's cost breakdown — by tagged circuit when any
 // existed that day, else the plain off-peak/on-peak split every day has.
+function renderBillAudit(b) {
+  const audit = b.audit || [];
+  if (!audit.length) return '';
+  const gbp = v => (v === null || v === undefined) ? '' : `£${Number(v).toFixed(2)}`;
+  const items = [];
+  audit.forEach(a => (a.findings || []).forEach(f => items.push(
+    `<li><b>${esc(fmtShortDate(a.from))} to ${esc(fmtShortDate(a.to))}:</b> ${esc(f.detail)} <a href="bill-report?to=${encodeURIComponent(a.to)}" target="_blank">Report</a></li>`)));
+  (b.account_findings || []).forEach(f => items.push(`<li>${esc(f.detail)}</li>`));
+  const total = audit.reduce((s, a) => s + (a.findings || []).reduce((t, f) => t + (Number(f.amount) || 0), 0), 0)
+    + (b.account_findings || []).reduce((t, f) => t + (Number(f.amount) || 0), 0);
+  const pending = (b.free_session_credits || []).filter(k => k.status === 'pending')
+    .map(k => `${esc(k.name)}: ${gbp(k.short)} not credited yet`);
+  return `<div class="gl-h" style="margin-top:16px">Billing audit</div>
+    <div class="gl-sub">Every charge checked against the smart meter's half-hours, the tariff's standing charge, and the credits you're owed (free hours, Power Perks, the monthly smart charging saving).</div>
+    ${items.length ? `<div style="margin:8px 0;color:var(--amber)"><b>${items.length} discrepanc${items.length === 1 ? 'y' : 'ies'}, ${gbp(total)} in your favour</b><ul style="margin:6px 0 0 18px;padding:0;color:var(--ink)">${items.join('')}</ul></div>`
+      : '<div style="margin:8px 0;color:var(--green)"><b>No discrepancies found.</b></div>'}
+    ${pending.length ? `<div class="gl-sub">${pending.join('; ')}.</div>` : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <a class="gl-btn-sm" href="bill-report" target="_blank">Billing report (save as PDF)</a>
+      <a class="gl-btn-sm" href="bill-report.csv?kind=bills" download>Bills CSV</a>
+      <a class="gl-btn-sm" href="bill-report.csv?kind=halfhours" download>Half-hourly CSV</a>
+      <a class="gl-btn-sm" href="bill-report.csv?kind=credits" download>Credits CSV</a>
+    </div>`;
+}
+function renderSupplierBill(b) {
+  if (!b || !b.forecast) return '';
+  const f = b.forecast;
+  const gbp = v => (v === null || v === undefined) ? '-' : `£${Number(v).toFixed(2)}`;
+  const signed = v => (v === null || v === undefined) ? '-' : `${v > 0 ? '+' : ''}£${Number(v).toFixed(2)}`;
+  const pct = v => (v === null || v === undefined) ? '' : ` (${v > 0 ? '+' : ''}${Number(v).toFixed(0)}%)`;
+  const kwh = v => (v === null || v === undefined) ? '-' : `${Number(v).toFixed(0)}`;
+  const diffColor = v => (v === null || v === undefined) ? 'var(--dim)' : (Math.abs(v) <= 5 ? 'var(--green)' : 'var(--amber)');
+  const basis = [f.meter_days ? `${f.meter_days} day${f.meter_days === 1 ? '' : 's'} from the smart meter` : '',
+                 f.estimated_days ? `${f.estimated_days} from GridLock's own count (the supplier publishes a day or two behind)` : '',
+                 f.projected_days ? `${f.projected_days} still to come at the recent £${Number(f.average_daily_usage).toFixed(2)} a day` : '']
+                .filter(Boolean).join(', ');
+  const factor = f.bill_factor ? ` Scaled by ${Number(f.bill_factor).toFixed(3)}: what the bill to ${esc(fmtShortDate(f.bill_factor_from))} charged for usage against the meter's own pricing.` : '';
+  const credits = (b.credits_since_last_charge || []).map(c =>
+    `<tr><td>${esc(fmtShortDate(c.date))}</td><td>${esc(c.title)}</td><td style="text-align:right">${gbp(c.amount)}</td></tr>`).join('');
+  const periods = (b.periods || []).map(p => `<tr>
+      <td>${esc(fmtShortDate(p.from))} to ${esc(fmtShortDate(p.to))}<div style="color:var(--dim);font-size:11px">${p.days} days</div></td>
+      <td style="text-align:right">${gbp(p.amount)}</td>
+      <td style="text-align:right">${gbp(p.meter_cost)}${p.meter_cost === null && p.meter_days ? `<div style="color:var(--dim);font-size:11px">${p.meter_days} of ${p.days} days</div>` : ''}</td>
+      <td style="text-align:right">${gbp(p.gridlock_estimate)}</td>
+      <td style="text-align:right;color:${diffColor(p.gridlock_diff)}">${signed(p.gridlock_diff)}${pct(p.gridlock_diff_pct)}</td>
+      <td style="text-align:right">${kwh(p.grid_meter_kwh)}</td>
+      <td style="text-align:right">${kwh(p.gridlock_kwh)}${p.kwh_diff_pct !== undefined ? `<div style="color:${diffColor(p.kwh_diff_pct)};font-size:11px">${p.kwh_diff_pct > 0 ? '+' : ''}${Number(p.kwh_diff_pct).toFixed(0)}%</div>` : ''}</td>
+      <td style="text-align:right">${gbp((p.credits || []).reduce((a, c) => a + (Number(c.amount) || 0), 0) || null)}</td>
+      <td><a href="bill-report?to=${encodeURIComponent(p.to)}" target="_blank">Report</a></td>
+    </tr>`).join('');
+  return `<div class="gl-wrap">
+    <div class="gl-h">Next bill</div>
+    <div class="gl-sub">The electricity charge your supplier should post for ${esc(fmtShortDate(f.period_from))} to ${esc(fmtShortDate(f.period_to))}, standing charge included. ${esc(basis)}.${factor}</div>
+    <div class="gl-grid" style="margin:10px 0 12px">
+      <div class="gl-tile"><div class="lbl">Projected charge</div><div class="val num">${gbp(f.projected_charge)}</div></div>
+      <div class="gl-tile"><div class="lbl">Usage so far (${f.days_elapsed} of ${f.days} days)</div><div class="val num">${gbp(f.usage_so_far)}</div></div>
+      <div class="gl-tile"><div class="lbl">Credits since last charge${(f.expected_credits || []).length ? ' (+ expected)' : ''}</div><div class="val num">${gbp(f.credits_since_last_charge)}${(f.expected_credits || []).length ? ` + ${gbp(f.expected_credits.reduce((a, c) => a + Number(c.amount), 0))}` : ''}</div></div>
+      <div class="gl-tile"><div class="lbl">Net after credits</div><div class="val num">${gbp(f.projected_net)}</div></div>
+      ${f.balance !== undefined ? `<div class="gl-tile"><div class="lbl">Balance now / after the charge</div><div class="val num">${gbp(f.balance)} / ${gbp(f.projected_balance)}</div></div>` : ''}
+    </div>
+    ${b.next_payment_date ? `<div class="gl-sub">Next direct debit: ${esc(fmtShortDate(String(b.next_payment_date).slice(0, 10)))}.</div>` : ''}
+    ${credits ? `<div style="overflow-x:auto;margin-top:8px"><table class="gl-plan"><tr><th>Credited</th><th>For</th><th style="text-align:right">Amount</th></tr>${credits}</table></div>` : ''}
+    ${renderBillAudit(b)}
+    <div class="gl-h" style="margin-top:16px">Past bills against GridLock</div>
+    <div class="gl-sub">Each electricity charge your supplier posted, against the meter's own pricing of the same days and GridLock's estimate. kWh are the grid meter's against GridLock's count. Credits are what was posted during the period.</div>
+    <div style="overflow-x:auto;margin-top:8px"><table class="gl-plan">
+      <tr><th>Period</th><th style="text-align:right">Charged</th><th style="text-align:right">Meter</th><th style="text-align:right">GridLock</th><th style="text-align:right">GridLock vs bill</th><th style="text-align:right">Meter kWh</th><th style="text-align:right">GridLock kWh</th><th style="text-align:right">Credits</th><th></th></tr>
+      ${periods}
+    </table></div>
+    ${b.fetched_at ? `<div class="gl-sub" style="margin-top:6px;opacity:.7">Ledger read ${esc(fmtDate(b.fetched_at))}.</div>` : ''}
+  </div>`;
+}
 function renderBillBreakdown(breakdown) {
   if (!breakdown) {
     return '<div style="color:var(--dim)">No history yet — builds up a day at a time.</div>';
@@ -4266,9 +4343,10 @@ async function refresh() {
         ${renderDailyCostChart(d.daily_cost_history)}
         ${d.plan_accuracy ? `<div class="gl-sub" style="margin-top:10px">Plan accuracy (${esc(d.plan_accuracy.date)}): predicted <b style="color:var(--ink)">£${Number(d.plan_accuracy.forecast).toFixed(2)}</b>, actual <b style="color:var(--ink)">£${Number(d.plan_accuracy.actual).toFixed(2)}</b> — the plan's own morning forecast against what actually happened, no invented score.</div>` : ''}
       </div>
+      ${renderSupplierBill(d.supplier_bill)}
       <div class="gl-wrap">
         <div class="gl-h">Bill reconciliation</div>
-        <div class="gl-sub">GridLock's own live-tracked estimate (sampled grid power × the rate active at that moment) against the real bill entity from your Octopus integration — near-zero bars mean the two agree.</div>
+        <div class="gl-sub">GridLock's own estimate (the grid meter's kWh × the rate in force at the time) against your supplier's own figures for the same day: its running cost today on Octopus, or the smart meter's half-hours at its own rates the day after on EDF. Near-zero bars mean the two agree.</div>
         ${d.bill_month_to_date ? `<div class="gl-grid" style="margin-bottom:12px">
           <div class="gl-tile"><div class="lbl">This month — bill</div><div class="val num">£${Number(d.bill_month_to_date.bill_total).toFixed(2)}</div></div>
           <div class="gl-tile"><div class="lbl">This month — estimate</div><div class="val num">£${Number(d.bill_month_to_date.estimate_total).toFixed(2)}</div></div>
@@ -4406,6 +4484,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
             self.end_headers()
             self.wfile.write(body)
+        elif path.endswith("/bill-report") or path.endswith("/bill-report.csv"):
+            query = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            to = (query.get("to") or [""])[0]
+            to = to if re.fullmatch(r"\d{4}-\d{2}-\d{2}", to) else None
+            data = bill_report.load(ENGINE_DIR)
+            if path.endswith(".csv"):
+                kind = (query.get("kind") or ["bills"])[0]
+                body = bill_report.csv_text(data, kind, to)
+                if body is None:
+                    self._send(404, b"unknown kind", "text/plain")
+                    return
+                name = f"electricity-{kind}{'-' + to if to else ''}.csv"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+                self.send_header("Content-Length", str(len(body.encode())))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body.encode())
+            else:
+                self._send(200, bill_report.report_html(data, to).encode(), "text/html; charset=utf-8")
         elif path.endswith("/api/status"):
             self._send(200, json.dumps(build_status()).encode(), "application/json")
         elif path.endswith("/api/gridwarm-entities"):

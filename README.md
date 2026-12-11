@@ -72,6 +72,8 @@ entities discovery gets wrong for it directly in that block's own
 - `sensor.gridlock_calculated_net_cost_today` (import/export cost —
   real Octopus billing data when available, GridLock's own live-tracked
   calculation as a fallback and always-shown cross-check otherwise)
+- `sensor.gridlock_bill` (the next bill forecast; past charges against the
+  meter and GridLock; billing audit findings; EDF only)
 - `sensor.gridlock_ssen_local_outages`
 - `sensor.gridlock_heartbeat`
 - `sensor.gridlock_ev_dispatch_kwh` (planned_kwh, completed_kwh)

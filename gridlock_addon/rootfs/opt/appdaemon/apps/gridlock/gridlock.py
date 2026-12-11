@@ -45,6 +45,7 @@ from core import flextras as core_flextras
 from core import cop_report as core_cop
 from core import ev_history as core_evh
 from core import daily_summary as core_summary
+from core import bills as core_bills
 
 # First day the risk-profile comparison is trusted (see _publish savings).
 PROFILE_COMPARISON_VALID_FROM = "2026-10-21"
@@ -920,6 +921,32 @@ class GridLock(hass.Hass):
             export_stem, "sensor", ["_current_accumulative_cost"]))
         self.ent_daily_standing_charge = a.get("daily_standing_charge_entity") or self.registry.find_sibling(
             import_stem, "sensor", ["_current_standing_charge"])
+        # The inverter's own grid import/export kWh counters. Import is
+        # counted from these, not from a power reading every 5 minutes:
+        # sampling a car, a battery and a heat pump that way ran 15-20%
+        # above the meter.
+        self.ent_grid_import_energy = (a.get("grid_import_energy_entity")
+                                       or self.overrides.get("grid_import_energy_entity_override")
+                                       or self.registry.find(domain="sensor", suffix="_daily_grid_import_energy",
+                                                             brand_only=True))
+        self.ent_grid_export_energy = (a.get("grid_export_energy_entity")
+                                       or self.overrides.get("grid_export_energy_entity_override")
+                                       or self.registry.find(domain="sensor", suffix="_daily_grid_export_energy",
+                                                             brand_only=True))
+        self._grid_counter_last = {"import": None, "export": None}
+        # The supplier's own figures for yesterday: smart meter half-hours at
+        # its own rates (smart-charge slots included), i.e. the bill a day at
+        # a time. The Octopus integration's running cost-today sensor
+        # (ent_daily_import_cost) has no EDF equivalent.
+        self.ent_meter_cost_yesterday = (a.get("meter_cost_yesterday_entity") or self.registry.find_sibling(
+            import_stem, "sensor", ["_previous_accumulative_cost"]))
+        self.ent_meter_kwh_yesterday = (a.get("meter_kwh_yesterday_entity") or self.registry.find_sibling(
+            import_stem, "sensor", ["_previous_accumulative_consumption"]))
+        self.ent_account_balance = (a.get("account_balance_entity") or self.registry.find(
+            prefix=_kraken_prefixes("sensor", ""), suffix="_account_balance"))
+        self.ent_next_payment = (a.get("next_payment_entity") or self.registry.find(
+            prefix=_kraken_prefixes("sensor", ""), suffix="_next_payment_amount"))
+        self.supplier_bills = self._load_json("supplier_bills.json", {})
 
         self.cost_tracking_day = None
         self.tracked_import_cost_today = 0.0
@@ -1032,6 +1059,7 @@ class GridLock(hass.Hass):
         # Months before the ledger, and the cars' miles and charging by month,
         # from HA's long-term statistics: at start, then every 6 hours.
         self.run_every(self._import_month_history, "now+150", 6 * 3600)
+        self.run_every(self._refresh_supplier_bills, "now+90", 6 * 3600)
         # Autho Solar forecast + sending readings: every 15 min, no-op without a key.
         self.run_every(self.poll_autho_solar, "now+20", 900)
         self._autho_mtime_seen = None
@@ -1631,6 +1659,13 @@ class GridLock(hass.Hass):
         self.tracked_onpeak_cost_today = state.get("onpeak_cost", 0.0)
         self._backtest_import_kwh = state.get("backtest_import_kwh") or [0.0] * 48
         self._backtest_export_kwh = state.get("backtest_export_kwh") or [0.0] * 48
+        # Where the grid counters stood at the last tick, so a restart picks
+        # up the kWh that went through while it was down (within MAX_GAP).
+        for which, last in (state.get("grid_counter_last") or {}).items():
+            try:
+                self._grid_counter_last[which] = (self._iso(last[0]), float(last[1]))
+            except (TypeError, ValueError, IndexError):
+                pass
 
     def _save_cost_tracking_state(self):
         self._save_json("cost_tracking_state.json", {
@@ -1643,7 +1678,9 @@ class GridLock(hass.Hass):
             "offpeak_kwh": self.tracked_offpeak_kwh_today,
             "onpeak_kwh": self.tracked_onpeak_kwh_today,
             "offpeak_cost": self.tracked_offpeak_cost_today,
-            "onpeak_cost": self.tracked_onpeak_cost_today})
+            "onpeak_cost": self.tracked_onpeak_cost_today,
+            "grid_counter_last": {k: [v[0].isoformat(), v[1]]
+                                  for k, v in self._grid_counter_last.items() if v}})
 
     def _roll_cost_day(self, now):
         today_iso = now.date().isoformat()
@@ -1667,6 +1704,7 @@ class GridLock(hass.Hass):
         self.savings_history.setdefault(self.cost_tracking_day, {}).update({
             "bill_import": bill_import, "bill_export": bill_export,
             "estimate_import": round(self.tracked_import_cost_today, 4),
+            "import_kwh": round(self.tracked_import_kwh_today, 3),
             "estimate_export": round(self.tracked_export_value_today, 4),
             "offpeak_import_kwh": round(self.tracked_offpeak_kwh_today, 3),
             "onpeak_import_kwh": round(self.tracked_onpeak_kwh_today, 3),
@@ -1724,30 +1762,518 @@ class GridLock(hass.Hass):
                 export_rate=self.edf_export_rate, standing_gbp=prod.get("standing_gbp", 0.0))
         return results
 
+    def _grid_counter_step(self, which, now):
+        """kWh the grid import/export counter moved since the last tick.
+        (False when there's no counter to read, so the caller falls back to
+        the power reading; None on the first reading or after a gap.)"""
+        ent = self.ent_grid_import_energy if which == "import" else self.ent_grid_export_energy
+        if not ent:
+            return False
+        try:
+            attrs = (self.get_state(ent, attribute="all") or {}).get("attributes") or {}
+        except Exception:  # noqa: BLE001 - a missing entity reads as no counter
+            attrs = {}
+        value, lifetime = core_bills.counter_reading(self.get_state(ent), attrs)
+        if value is None:
+            return False
+        cur = (now, value)
+        kwh, base = core_bills.counter_delta(self._grid_counter_last.get(which), cur, lifetime)
+        self._grid_counter_last[which] = base
+        return kwh
+
+    def _add_import(self, kwh, slot_idx):
+        imp_rate = self.get_float_state(self.ent_import_rate, self.default_import)
+        self.tracked_import_cost_today += kwh * imp_rate
+        self.tracked_import_kwh_today += kwh
+        self._backtest_import_kwh[slot_idx] += kwh
+        # Same cheap_rate threshold already used for the off-peak
+        # Bypass classification in publish_plan, not a new concept.
+        if imp_rate <= self.cheap_rate:
+            self.tracked_offpeak_kwh_today += kwh
+            self.tracked_offpeak_cost_today += kwh * imp_rate
+        else:
+            self.tracked_onpeak_kwh_today += kwh
+            self.tracked_onpeak_cost_today += kwh * imp_rate
+
+    def _add_export(self, kwh, slot_idx):
+        exp_rate = self.get_float_state(self.ent_export_rate, self.default_export)
+        self.tracked_export_value_today += kwh * exp_rate
+        self._backtest_export_kwh[slot_idx] += kwh
+
+    # ------------------------------------------------------------------
+    # SUPPLIER BILLS (core/bills.py)
+    # ------------------------------------------------------------------
+    def _record_meter_day(self):
+        """The supplier's figures for its latest published day onto that
+        day's savings history record, once (it repeats them all day)."""
+        if not self.ent_meter_cost_yesterday:
+            return
+        try:
+            cost = self.get_state(self.ent_meter_cost_yesterday, attribute="all") or {}
+            cons = (self.get_state(self.ent_meter_kwh_yesterday, attribute="all") or {}
+                    if self.ent_meter_kwh_yesterday else {})
+        except Exception:  # noqa: BLE001 - the supplier's sensors come and go
+            return
+        day = core_bills.meter_day(cost.get("state"), cost.get("attributes"),
+                                   cons.get("state"), cons.get("attributes"), self._local_tz())
+        if not day:
+            return
+        rec = self.savings_history.setdefault(day["date"], {})
+        new = {"meter_import_kwh": day["kwh"], "meter_import_cost": day["cost"],
+               "meter_standing": day["standing"]}
+        if "offpeak_kwh" in day:
+            new.update({"meter_offpeak_kwh": day["offpeak_kwh"], "meter_peak_kwh": day["peak_kwh"]})
+        if rec.get("bill_import") is None:
+            # Lights up the existing daily reconciliation, which has had
+            # nothing since the Octopus running-cost sensor went.
+            new["bill_import"] = day["cost"]
+        if all(rec.get(k) == v for k, v in new.items()):
+            return
+        rec.update(new)
+        self._save_json("savings_history.json", self.savings_history)
+
+    async def _ha_ws(self, calls):
+        """Run websocket commands against HA (through the Supervisor) and
+        return their results in order; an error result comes back as
+        {"_error": ...}. Uses AppDaemon's own aiohttp."""
+        import aiohttp
+        token = os.environ.get("SUPERVISOR_TOKEN")
+        if not token:
+            raise RuntimeError("no SUPERVISOR_TOKEN")
+        out = []
+        timeout = aiohttp.ClientTimeout(total=120)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.ws_connect("http://supervisor/core/websocket") as ws:
+                await ws.receive_json()
+                await ws.send_json({"type": "auth", "access_token": token})
+                if (await ws.receive_json()).get("type") != "auth_ok":
+                    raise RuntimeError("websocket auth refused")
+                for i, call in enumerate(calls, start=1):
+                    await ws.send_json({"id": i, **call})
+                    while True:
+                        msg = await ws.receive_json()
+                        if msg.get("id") == i and msg.get("type") == "result":
+                            break
+                    out.append(msg.get("result") if msg.get("success")
+                               else {"_error": msg.get("error")})
+        return out
+
+    def _ws_pages(self, kind, account_id, key, max_pages=20):
+        """Every page of edf_energy/<kind> (bills, transactions)."""
+        import asyncio
+        rows, cursor = [], None
+        for _ in range(max_pages):
+            call = {"type": f"edf_energy/{kind}", "account_id": account_id}
+            if cursor:
+                call["cursor"] = cursor
+            res = asyncio.run(self._ha_ws([call]))[0] or {}
+            if "_error" in res:
+                raise RuntimeError(f"{kind}: {res['_error']}")
+            rows += res.get(key) or []
+            cursor = res.get("cursor")
+            if not res.get("has_more") or not cursor:
+                break
+        return rows
+
+    KRAKEN_URL = "https://api.edfgb-kraken.energy/v1/graphql/"
+
+    def _kraken(self, query, variables, token=None):
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = token
+        req = urllib.request.Request(self.KRAKEN_URL, json.dumps({"query": query, "variables": variables}).encode(),
+                                     headers)
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = json.load(r)
+        if data.get("errors"):
+            raise RuntimeError(str(data["errors"])[:300])
+        return data
+
+    def _kraken_pages(self, query, account_id, field, token, max_pages=40):
+        nodes, cursor = [], None
+        for _ in range(max_pages):
+            conn = self._kraken(query, {"a": account_id, "c": cursor}, token)["data"]["account"][field]
+            nodes += [e["node"] for e in conn.get("edges") or [] if e.get("node")]
+            info = conn.get("pageInfo") or {}
+            if not info.get("hasNextPage") or not info.get("endCursor"):
+                break
+            cursor = info["endCursor"]
+        return nodes
+
+    def _read_ledger_direct(self, account_id):
+        """The ledger with what each charge billed (kWh, usage, standing),
+        statements, tariffs and meters, from Kraken with the integration's
+        key: asked for at the moment of reading and never written down."""
+        import asyncio
+        res = asyncio.run(self._ha_ws([{"type": "edf_energy/get_api_key", "account_id": account_id}]))[0] or {}
+        key = res.get("api_key")
+        if not key:
+            raise RuntimeError(f"no API key from the integration ({res.get('_error')})")
+        token = self._kraken(core_bills.KRAKEN_TOKEN, {"k": key})["data"]["obtainKrakenToken"]["token"]
+        key = None
+        tx = core_bills.parse_kraken_transactions(
+            self._kraken_pages(core_bills.KRAKEN_TRANSACTIONS, account_id, "transactions", token))
+        statements = core_bills.parse_kraken_statements(
+            self._kraken_pages(core_bills.KRAKEN_STATEMENTS, account_id, "bills", token, max_pages=5))
+        acct = core_bills.parse_kraken_agreements(
+            self._kraken(core_bills.KRAKEN_AGREEMENTS, {"a": account_id}, token))
+        try:
+            self._fetch_half_hours(account_id, token, acct, tx)
+        except Exception as exc:  # noqa: BLE001 - the receipts fall back to hourly figures
+            self.log(f"Bills: couldn't read the meter's half-hours ({exc!r})", level="WARNING")
+        return tx, statements, acct
+
+    def _fetch_half_hours(self, account_id, token, acct, tx):
+        """The smart meter's half-hourly readings, as the supplier holds them,
+        into meter_halfhours.json: everything since the first charge on the
+        first run, then from three days before the newest one held."""
+        mpan = next((m["mpan"] for m in acct.get("meters") or [] if m.get("mpan")), None)
+        if not mpan:
+            return
+        stored = self._load_json("meter_halfhours.json", {})
+        now = self.get_now().astimezone(timezone.utc)
+        if stored:
+            start = datetime.strptime(max(stored), "%Y-%m-%dT%H:%M").replace(tzinfo=timezone.utc) - timedelta(days=3)
+        else:
+            firsts = [t["consumption"]["from"] for t in tx if t.get("consumption")]
+            start = (datetime.fromisoformat(min(firsts)).replace(tzinfo=self._local_tz()) if firsts
+                     else now - timedelta(days=400))
+        nodes, cursor = [], None
+        for _ in range(30):
+            data = self._kraken(core_bills.KRAKEN_MEASUREMENTS,
+                                {"a": account_id, "s": start.isoformat(), "e": now.isoformat(),
+                                 "c": cursor, "m": mpan}, token)
+            props = (data["data"]["account"].get("properties") or [{}])[0] or {}
+            conn = props.get("measurements") or {}
+            nodes += [e["node"] for e in conn.get("edges") or [] if e.get("node")]
+            info = conn.get("pageInfo") or {}
+            if not info.get("hasNextPage") or not info.get("endCursor"):
+                break
+            cursor = info["endCursor"]
+        stored.update(core_bills.parse_measurements(nodes))
+        cutoff = (now - timedelta(days=800)).strftime("%Y-%m-%dT%H:%M")
+        self._save_json("meter_halfhours.json", {k: v for k, v in sorted(stored.items()) if k >= cutoff})
+
+    def _refresh_supplier_bills(self, kwargs):
+        """The supplier's statements and ledger, the grid meter's and the
+        supplier's meter figures per day, and the receipts for every bill."""
+        self._backfill_grid_meter_days()
+        self._backfill_meter_days()
+        if self.supplier_domain != "edf_energy" or not self.ent_account_balance:
+            return
+        account_id = self.get_state(self.ent_account_balance, attribute="account_id")
+        if not account_id:
+            return
+        acct = {}
+        source = "kraken"
+        try:
+            transactions, statements, acct = self._read_ledger_direct(account_id)
+        except Exception as exc:  # noqa: BLE001 - fall back to the integration's own lists
+            self.log(f"Bills: couldn't read the ledger from EDF directly ({exc!r}); "
+                     "using the integration's (no billed kWh)", level="WARNING")
+            source = "integration"
+            try:
+                transactions = self._ws_pages("transactions", account_id, "transactions")
+                statements = self._ws_pages("bills", account_id, "bills", max_pages=5)
+            except Exception as exc2:  # noqa: BLE001 - kept from last time, retried in 6 h
+                self.log(f"Bills: couldn't read the supplier's ledger ({exc2!r})", level="WARNING")
+                return
+        self.supplier_bills = {"fetched_at": self.get_now().isoformat(), "source": source,
+                               "account_id": account_id, "transactions": transactions,
+                               "bills": statements, **acct}
+        self._save_json("supplier_bills.json", self.supplier_bills)
+        try:
+            self._build_bill_audit()
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"Bills: audit failed ({exc!r})", level="WARNING")
+        self._publish_bill(self.get_now())
+
+    def _meter_hourly(self, days=150):
+        """The supplier's own hourly kWh and cost (its external statistics),
+        {"YYYY-MM-DDTHH" UTC: {"kwh", "cost"}}, kept in meter_hourly.json."""
+        stored = self._load_json("meter_hourly.json", {})
+        ent = self.ent_meter_cost_yesterday
+        domain = self.supplier_domain or ""
+        if not ent or not ent.startswith(f"sensor.{domain}_"):
+            return stored
+        cost_id = f"{domain}:" + ent[len(f"sensor.{domain}_"):]
+        kwh_id = cost_id.replace("_previous_accumulative_cost", "_previous_accumulative_consumption")
+        start = (self.get_now() - timedelta(days=days)).replace(microsecond=0).isoformat()
+        try:
+            resp = self.call_service("recorder/get_statistics", statistic_ids=[cost_id, kwh_id],
+                                     start_time=start, period="hour", types=["change"],
+                                     return_response=True) or {}
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"Bills: hourly statistics unavailable ({exc!r})", level="WARNING")
+            return stored
+        stats = None
+        for layer in (resp, resp.get("result"), resp.get("response"),
+                      (resp.get("result") or {}).get("response") if isinstance(resp.get("result"), dict) else None):
+            if isinstance(layer, dict) and isinstance(layer.get("statistics"), dict):
+                stats = layer["statistics"]
+                break
+        for sid, field in ((kwh_id, "kwh"), (cost_id, "cost")):
+            for r in (stats or {}).get(sid) or []:
+                try:
+                    k = self._iso(str(r["start"])).astimezone(timezone.utc).strftime("%Y-%m-%dT%H")
+                    v = float(r["change"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                stored.setdefault(k, {})[field] = round(v, 4)
+        cutoff = (self.get_now() - timedelta(days=400)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H")
+        stored = {k: v for k, v in sorted(stored.items()) if k >= cutoff}
+        self._save_json("meter_hourly.json", stored)
+        return stored
+
+    def _free_sessions(self):
+        """Every free-electricity window the supplier's integration has ever
+        shown, kept in free_sessions.json: the integration's own list is a
+        rolling one, and a session that drops off it is still owed."""
+        stored = {w["code"]: w for w in self._load_json("free_sessions.json", []) if isinstance(w, dict)}
+        ent = getattr(self, "ent_edf_free_sessions", None)
+        before = len(stored)
+        for attr in ("free_electricity_windows", "events"):
+            for w in (self.get_state(ent, attribute=attr) if ent else None) or []:
+                if isinstance(w, dict) and w.get("code") and w.get("start") and w.get("end"):
+                    stored[w["code"]] = {k: w.get(k) for k in ("code", "source", "start", "end")}
+        out = sorted(stored.values(), key=lambda w: w["start"])
+        if len(stored) != before:
+            self._save_json("free_sessions.json", out)
+        return out
+
+    def _tariff_start(self):
+        """Local date the EV (smart-charging) tariff began, if one is on file."""
+        tz = self._local_tz()
+        evs = [a for a in (self.supplier_bills or {}).get("agreements") or []
+               if a.get("from") and "_EV_" in str(a.get("tariff_code") or "").upper()]
+        if not evs:
+            return None
+        return min(self._iso(a["from"]).astimezone(tz).date() for a in evs)
+
+    def _standing_p_for(self, day):
+        tz = self._local_tz()
+        for a in (self.supplier_bills or {}).get("agreements") or []:
+            try:
+                start = self._iso(a["from"]).astimezone(tz).date()
+                end = self._iso(a["to"]).astimezone(tz).date() if a.get("to") else None
+            except (KeyError, TypeError, ValueError):
+                continue
+            if start <= core_bills._d(day) and (end is None or core_bills._d(day) < end):
+                return a.get("standing_p")
+        return None
+
+    def _build_bill_audit(self):
+        """Receipts for every charge, credits owed against paid, written to
+        bill_audit.json for the dashboard's printable report."""
+        sb = self.supplier_bills or {}
+        tx = sb.get("transactions") or []
+        tz = self._local_tz()
+        today = self.get_now().astimezone(tz).date()
+        hourly = self._meter_hourly()
+        sessions = core_bills.session_usage(self._free_sessions(), hourly)
+        credits = core_bills.credit_audit(sessions, tx, today, tariff_start=self._tariff_start())
+        halfhours = self._load_json("meter_halfhours.json", {})
+        hh_days = {}
+        for key, kwh in halfhours.items():
+            d = datetime.strptime(key, "%Y-%m-%dT%H:%M").replace(tzinfo=timezone.utc).astimezone(tz).date().isoformat()
+            x = hh_days.setdefault(d, [0.0, 0])
+            x[0] += kwh
+            x[1] += 1
+        periods = []
+        for t in tx:
+            if t.get("type") != "Charge" or t.get("is_reversed") or t.get("is_export") or not t.get("consumption"):
+                continue
+            c = t["consumption"]
+            days = []
+            d = core_bills._d(c["from"])
+            while d <= core_bills._d(c["to"]):
+                v = self.savings_history.get(d.isoformat()) or {}
+                hh = hh_days.get(d.isoformat())
+                # The meter's own half-hours when the whole day is there (46 to 50
+                # across a clock change); else the integration's daily figure.
+                meter_kwh = (round(hh[0], 3) if hh and hh[1] >= 46 else v.get("meter_import_kwh"))
+                days.append({"date": d.isoformat(), "meter_kwh": meter_kwh,
+                             "half_hours": hh[1] if hh else 0,
+                             "meter_cost": v.get("meter_import_cost"), "grid_kwh": v.get("grid_meter_kwh"),
+                             "gridlock_kwh": core_bills._gl_kwh(v), "gridlock_cost": v.get("estimate_import")})
+                d += timedelta(days=1)
+            audit = core_bills.audit_period(t, days, standing_p=self._standing_p_for(c["from"]))
+            audit["daily"] = days
+            periods.append(audit)
+        periods.sort(key=lambda a: a["from"] or "", reverse=True)
+        shortfalls = [{"kind": "credit", "amount": k["short"],
+                       "detail": f"{k['name']}: £{k['owed']:.2f} owed for {len(k['sessions'])} session(s) "
+                                 f"by the meter, £{k['credited']:.2f} credited."}
+                      for k in credits["free_sessions"] if k["status"] == "short"]
+        missing = [m for m in credits["smart_charging"] if m["status"] == "missing"]
+        if missing:
+            amt = float(self.args.get("smart_charging_saving_gbp", 5.0))
+            shortfalls.append({"kind": "smart_charging", "amount": round(amt * len(missing), 2),
+                               "detail": "No smart charging saving for " +
+                                         ", ".join(datetime.strptime(m["month"], "%Y-%m").strftime("%B %Y")
+                                                   for m in missing) + f" (£{amt:.2f} a month)."})
+        self._bill_audit = {"generated_at": self.get_now().isoformat(), "account_id": sb.get("account_id"),
+                            "source": sb.get("source"), "meters": sb.get("meters") or [],
+                            "agreements": sb.get("agreements") or [], "statements": sb.get("bills") or [],
+                            "periods": periods, "credits": credits, "account_findings": shortfalls}
+        self._save_json("bill_audit.json", self._bill_audit)
+
+    def _daily_stat_changes(self, ids, days):
+        """{statistic_id: {local date: change}} from HA's long-term statistics."""
+        start = (self.get_now() - timedelta(days=days)).replace(microsecond=0).isoformat()
+        try:
+            resp = self.call_service("recorder/get_statistics", statistic_ids=ids, start_time=start,
+                                     period="day", types=["change"], return_response=True) or {}
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"Bills: recorder statistics unavailable ({exc!r})", level="WARNING")
+            return {}
+        stats = None
+        for layer in (resp, resp.get("result"), resp.get("response"),
+                      (resp.get("result") or {}).get("response") if isinstance(resp.get("result"), dict) else None):
+            if isinstance(layer, dict) and isinstance(layer.get("statistics"), dict):
+                stats = layer["statistics"]
+                break
+        tz = self._local_tz()
+        today = self.get_now().astimezone(tz).date().isoformat()
+        out = {}
+        for sid, rows in (stats or {}).items():
+            for r in rows or []:
+                try:
+                    d = self._iso(str(r["start"])).astimezone(tz).date().isoformat()
+                    v = float(r["change"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if d < today and v >= 0:
+                    out.setdefault(sid, {})[d] = v
+        return out
+
+    def _backfill_meter_days(self, days=120):
+        """Days before GridLock watched the supplier's previous-day sensors:
+        the integration also keeps them as hourly external statistics
+        (edf_energy:electricity_<serial>_<mpan>_previous_accumulative_*),
+        so each missing day's meter kWh and cost come from there."""
+        ent = self.ent_meter_cost_yesterday
+        if not ent or not ent.startswith("sensor.") or not ent.endswith("_previous_accumulative_cost"):
+            return
+        domain = self.supplier_domain or ""
+        if not ent.startswith(f"sensor.{domain}_"):
+            return
+        cost_id = f"{domain}:" + ent[len(f"sensor.{domain}_"):]
+        kwh_id = cost_id.replace("_previous_accumulative_cost", "_previous_accumulative_consumption")
+        st = self._daily_stat_changes([cost_id, kwh_id], days)
+        costs, kwhs = st.get(cost_id) or {}, st.get(kwh_id) or {}
+        changed = False
+        for d, cost in costs.items():
+            rec = self.savings_history.get(d)
+            if rec is None or rec.get("meter_import_cost") is not None or d not in kwhs:
+                continue
+            rec.update({"meter_import_cost": round(cost, 4), "meter_import_kwh": round(kwhs[d], 3),
+                        "meter_source": "statistics"})
+            if rec.get("bill_import") is None:
+                rec["bill_import"] = round(cost, 4)
+            changed = True
+        if changed:
+            self._save_json("savings_history.json", self.savings_history)
+
+    def _backfill_grid_meter_days(self, days=120):
+        """The grid import counter's kWh per local day from HA's long-term
+        statistics onto each savings history day, so past bills can be held
+        against the meter and not only against GridLock's own count."""
+        if not self.ent_grid_import_energy:
+            return
+        changed = False
+        for d, kwh in (self._daily_stat_changes([self.ent_grid_import_energy], days)
+                       .get(self.ent_grid_import_energy) or {}).items():
+            rec = self.savings_history.get(d)
+            if rec is not None and rec.get("grid_meter_kwh") != round(kwh, 3):
+                rec["grid_meter_kwh"] = round(kwh, 3)
+                changed = True
+        if changed:
+            self._save_json("savings_history.json", self.savings_history)
+
+    def _publish_bill(self, now):
+        """sensor.gridlock_bill: the next charge, and each past one against
+        GridLock's estimate and the meter."""
+        tx = (self.supplier_bills or {}).get("transactions")
+        if not tx:
+            return
+        periods = core_bills.charge_periods(tx, self.supplier_bills.get("bills"))
+        if not periods:
+            return
+        tz = self._local_tz()
+        today = now.astimezone(tz).date()
+        standing = self.get_float_state(self.ent_daily_standing_charge, 0.0)
+        credits_total, credits = core_bills.credits_between(tx, periods[-1]["to"])
+        balance = self.get_float_state(self.ent_account_balance, None) if self.ent_account_balance else None
+        rows = [core_bills.compare_period(p, self.savings_history, standing) for p in periods]
+        factor, factor_from = core_bills.bill_factor(rows)
+        # The smart-charging tariff's monthly saving: expected until it's posted.
+        expected = []
+        audit = getattr(self, "_bill_audit", None) or self._load_json("bill_audit.json", {})
+        this_month = today.strftime("%Y-%m")
+        smart = {m["month"]: m for m in (audit.get("credits") or {}).get("smart_charging") or []}
+        saving = float(self.args.get("smart_charging_saving_gbp", 5.0))
+        if smart and saving > 0 and (smart.get(this_month) or {}).get("status") != "ok":
+            expected.append({"title": "Smart charging saving (expected)", "amount": saving})
+        fc = core_bills.forecast_next(periods, self.savings_history, today, standing,
+                                      today_estimate=self.tracked_import_cost_today,
+                                      credits_since=credits_total, balance=balance, factor=factor,
+                                      expected_credits=expected)
+        if fc:
+            fc["bill_factor_from"] = factor_from
+        for p in rows:
+            _, p["credits"] = core_bills.credits_between(tx, p["from"], p["to"])
+        kwh_days = []
+        for i in range(1, 15):
+            d = (today - timedelta(days=i)).isoformat()
+            v = self.savings_history.get(d) or {}
+            if v.get("import_kwh") is not None and v.get("grid_meter_kwh"):
+                kwh_days.append({"date": d, "gridlock_kwh": v["import_kwh"], "meter_kwh": v["grid_meter_kwh"],
+                                 "supplier_kwh": v.get("meter_import_kwh")})
+        attrs = {"friendly_name": "GridLock Next Bill", "unit_of_measurement": "£",
+                 "device_class": "monetary", "icon": "mdi:receipt-text-outline",
+                 "forecast": fc, "periods": list(reversed(rows))[:12],
+                 "credits_since_last_charge": credits,
+                 "next_payment_date": (self.get_state(self.ent_next_payment, attribute="next_payment_date")
+                                       if self.ent_next_payment else None),
+                 "kwh_check": list(reversed(kwh_days)),
+                 "audit": [{"from": a["from"], "to": a["to"], "charged": a["charged"],
+                            "billed_kwh": a["billed_kwh"], "meter_kwh": a["meter_kwh"],
+                            "findings": a["findings"]} for a in (audit.get("periods") or [])][:12],
+                 "account_findings": audit.get("account_findings") or [],
+                 "smart_charging": (audit.get("credits") or {}).get("smart_charging") or [],
+                 "free_session_credits": [{k: v for k, v in x.items() if k != "sessions"}
+                                          for x in (audit.get("credits") or {}).get("free_sessions") or []],
+                 "fetched_at": self.supplier_bills.get("fetched_at")}
+        self.set_state("sensor.gridlock_bill",
+                       state=f"{fc['projected_charge']:.2f}" if fc else "unknown", attributes=attrs)
+
     def _update_energy_cost_tracking(self, now):
         self._roll_cost_day(now)
+        slot_idx = now.hour * 2 + (1 if now.minute >= 30 else 0)
+        imp = self._grid_counter_step("import", now)
+        exp = self._grid_counter_step("export", now)
+        if imp is not False:
+            # Counted from the meter's own kWh, priced at the rate in force
+            # now (the supplier's, smart-charge slots included).
+            if imp:
+                self._add_import(imp, slot_idx)
+            if exp:
+                self._add_export(exp, slot_idx)
+            elif exp is False and self.ent_exporting and self.get_state(self.ent_exporting) == "on":
+                grid_kw = self._read_live_kw(self.ent_grid_power)
+                if grid_kw is not None:
+                    self._add_export(grid_kw * (5 / 60), slot_idx)
+            self._save_cost_tracking_state()
+            return
         grid_kw = self._read_live_kw(self.ent_grid_power)
         if grid_kw is None:
             return
         kwh = grid_kw * (5 / 60)
-        slot_idx = now.hour * 2 + (1 if now.minute >= 30 else 0)
         if self.ent_exporting and self.get_state(self.ent_exporting) == "on":
-            exp_rate = self.get_float_state(self.ent_export_rate, self.default_export)
-            self.tracked_export_value_today += kwh * exp_rate
-            self._backtest_export_kwh[slot_idx] += kwh
+            self._add_export(kwh, slot_idx)
         elif self.ent_importing and self.get_state(self.ent_importing) == "on":
-            imp_rate = self.get_float_state(self.ent_import_rate, self.default_import)
-            self.tracked_import_cost_today += kwh * imp_rate
-            self.tracked_import_kwh_today += kwh
-            self._backtest_import_kwh[slot_idx] += kwh
-            # Same cheap_rate threshold already used for the off-peak
-            # Bypass classification in publish_plan — not a new concept.
-            if imp_rate <= self.cheap_rate:
-                self.tracked_offpeak_kwh_today += kwh
-                self.tracked_offpeak_cost_today += kwh * imp_rate
-            else:
-                self.tracked_onpeak_kwh_today += kwh
-                self.tracked_onpeak_cost_today += kwh * imp_rate
+            self._add_import(kwh, slot_idx)
         self._save_cost_tracking_state()
 
     def _all_warranties(self):
@@ -7069,6 +7595,11 @@ class GridLock(hass.Hass):
         now = self.get_now()
         self._update_energy_cost_tracking(now)
         self._update_warranty_tracking(now)
+        try:
+            self._record_meter_day()
+            self._publish_bill(now)
+        except Exception as exc:  # noqa: BLE001 - a bill view must never stop the tick
+            self.log(f"Bills: {exc!r}", level="WARNING")
         imp = self.get_float_state(self.ent_daily_import_cost, self.tracked_import_cost_today)
         exp = self.get_float_state(self.ent_daily_export_value, self.tracked_export_value_today)
         stand = self.get_float_state(self.ent_daily_standing_charge)
