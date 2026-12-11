@@ -258,6 +258,30 @@ def save_cop_settings(settings):
     return cleaned
 
 
+def heatpump_diagnostics_data(diag_state):
+    """The Heat pump diagnostics card. The engine keeps the bulk in
+    <site>__heatpump_diagnostics.json (3.91.8+); an older engine still
+    has it in the sensor's attributes. None when never configured, so
+    the dashboard hides the card rather than showing an empty one."""
+    if not diag_state:
+        return None
+    data = diag_state.get("attributes") or {}
+    paths = glob.glob(os.path.join(ENGINE_DIR, "*__heatpump_diagnostics.json"))
+    if paths:
+        try:
+            with open(max(paths, key=os.path.getmtime)) as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            pass
+    return {
+        "watched_entities": data.get("watched_entities") or [],
+        "live_status": data.get("live_status") or {},
+        "sessions": data.get("sessions") or {},
+        "temperature_series": data.get("temperature_series") or {},
+        "external_events": data.get("external_events") or (diag_state.get("attributes") or {}).get("external_events") or [],
+    }
+
+
 def cop_status():
     """The COP tab: the engine's day-by-day ledger (core/cop_report.py)
     summarised, or what's missing to make one."""
@@ -642,13 +666,7 @@ def build_status():
                                or merge_space_heating_settings(load_gridwarm_settings())["hot_water"]),
         # None (not empty lists) when never configured, so the dashboard
         # knows to hide the card entirely rather than show an empty one.
-        "heatpump_diagnostics": ({
-            "watched_entities": (heatpump_diag or {}).get("attributes", {}).get("watched_entities") or [],
-            "live_status": (heatpump_diag or {}).get("attributes", {}).get("live_status") or {},
-            "sessions": (heatpump_diag or {}).get("attributes", {}).get("sessions") or {},
-            "temperature_series": (heatpump_diag or {}).get("attributes", {}).get("temperature_series") or {},
-            "external_events": (heatpump_diag or {}).get("attributes", {}).get("external_events") or [],
-        } if heatpump_diag else None),
+        "heatpump_diagnostics": heatpump_diagnostics_data(heatpump_diag),
         "warranties": (warranties or {}).get("attributes", {}).get("items") or [],
         # Live and direct, same as mode_override above -- not sourced
         # from sensor.gridlock_gridwarm's own attributes, which only

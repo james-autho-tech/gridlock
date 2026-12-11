@@ -7526,14 +7526,21 @@ class GridLock(hass.Hass):
                 sessions[eid] = segs[-20:]
             if series:
                 temperature_series[eid] = series[-200:]
+        # The bulk (sessions alone ran to ~420 KB) goes to a state file the
+        # web UI reads directly: as sensor attributes it was pushed to every
+        # HA frontend on each update and was over the recorder's 16 KB limit.
+        self._save_json("heatpump_diagnostics.json", {
+            "live_status": live_status,
+            "sessions": sessions,
+            "temperature_series": temperature_series,
+            "watched_entities": entities,
+            "external_events": self.heatpump_events[-20:]})
         self.set_state("sensor.gridlock_heatpump_diagnostics",
                        state=str(len(self.heatpump_events)),
                        attributes={"friendly_name": "GridLock Heat Pump Diagnostics",
                                    "icon": "mdi:heat-pump-outline",
-                                   "live_status": live_status,
-                                   "sessions": sessions,
-                                   "temperature_series": temperature_series,
-                                   "watched_entities": entities,
+                                   "watched_count": len(entities),
+                                   "changing_count": len(sessions),
                                    "external_events": self.heatpump_events[-20:]})
 
     def _load_circuit_state(self):

@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.91.8 - 2026-12-11
+
+### Performance
+- Heat pump diagnostics data (sessions, temperature series, live status) kept in a state file the dashboard reads, not in sensor attributes: the sensor drops from ~480 KB to a few KB, so HA stops pushing it to every open frontend and the recorder stops warning
+
 ## 3.91.7 - 2026-12-11
 
 ### Fixes
