@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.92.1 - 2026-12-11
+
+### Fixes
+- Cold Watch sensor showed no heat pump frost flags (HA drops a nested False): published as on/off/unavailable words
+
 ## 3.92.0 - 2026-12-11
 
 ### Cold Watch (new, alerts only)

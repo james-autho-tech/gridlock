@@ -1262,11 +1262,17 @@ class GridLock(hass.Hass):
                                    "icon": "mdi:snowflake-thermometer",
                                    "alerts": alerts, "blind": [k for k in act if k.endswith("_blind")],
                                    "pipe": r["pipe"], "outdoor": r["outdoor"],
-                                   "rooms": {n: {"temp": t, "rate_c_per_h": (round(rates[n], 2)
-                                                                             if rates[n] is not None else None)}
+                                   "rooms": {n: {"temp": t if t is not None else "offline",
+                                                 "rate_c_per_h": (round(rates[n], 2) if rates[n] is not None
+                                                                  else "not known yet")}
                                              for n, t in r["rooms"].items()},
                                    "outage": core_cold.is_outage(r["grid_status"]),
-                                   "antifreeze": r["antifreeze"], "hp_online": r["hp_online"]})
+                                   # Words, not booleans: a False nested in attributes
+                                   # is dropped on the way into HA (see _never_zero_deep).
+                                   "antifreeze": {n: {True: "on", False: "off"}.get(v, "unavailable")
+                                                  for n, v in r["antifreeze"].items()},
+                                   "heatpump_controller": {True: "online", False: "offline"}.get(
+                                       r["hp_online"], "not watched")})
 
     # ------------------------------------------------------------------
     # PERSISTENCE (namespaced per site — see initialize()'s docstring note)

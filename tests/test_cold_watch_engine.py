@@ -80,7 +80,10 @@ def test_pipe_alert_is_time_sensitive_tagged_and_logged(engine):  # noqa: F811
     assert n[0]["data"] == {"tag": "gridlock_cold_pipes", "push": {"interruption-level": "time-sensitive"}}
     assert any(svc == "logbook/log" and "pipes at risk" in kw["message"] for svc, kw in g.calls)
     assert {svc for svc, _ in g.calls} <= ALLOWED
-    assert g.published["sensor.gridlock_cold_watch"]["state"] == "alert"
+    pub = g.published["sensor.gridlock_cold_watch"]
+    assert pub["state"] == "alert"
+    assert pub["attributes"]["antifreeze"] == {"frost protection": "off", "tank frost protection": "off"}
+    assert pub["attributes"]["heatpump_controller"] == "online"
 
 
 def test_power_cut_reads_raw_sigen_state_and_climate_rooms(engine):  # noqa: F811
