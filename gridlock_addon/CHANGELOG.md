@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.92.2 - 2026-12-11
+
+### Fixes
+- Cold Watch sensor attributes replaced, not merged (a stale key from 3.92.0 stayed)
+
 ## 3.92.1 - 2026-12-11
 
 ### Fixes

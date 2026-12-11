@@ -1272,7 +1272,8 @@ class GridLock(hass.Hass):
                                    "antifreeze": {n: {True: "on", False: "off"}.get(v, "unavailable")
                                                   for n, v in r["antifreeze"].items()},
                                    "heatpump_controller": {True: "online", False: "offline"}.get(
-                                       r["hp_online"], "not watched")})
+                                       r["hp_online"], "not watched")},
+                       replace=True)
 
     # ------------------------------------------------------------------
     # PERSISTENCE (namespaced per site — see initialize()'s docstring note)
