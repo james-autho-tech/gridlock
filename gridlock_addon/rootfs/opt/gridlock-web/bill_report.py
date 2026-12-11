@@ -37,7 +37,8 @@ def load(engine_dir):
             "halfhours": _load(engine_dir, "meter_halfhours.json", {}),
             "hourly": _load(engine_dir, "meter_hourly.json", {}),
             "sessions": _load(engine_dir, "free_sessions.json", []),
-            "rates": _load(engine_dir, "tariff_rates.json", [])}
+            "rates": _load(engine_dir, "tariff_rates.json", []),
+            "slots": _load(engine_dir, "dispatch_history.json", [])}
 
 
 def _periods(audit, to=None):
@@ -85,13 +86,14 @@ def csv_text(data, kind, to=None):
                     "billed_kwh", "smart_meter_kwh", "kwh_difference", "inverter_meter_kwh",
                     "billed_usage_gbp", "meter_priced_usage_gbp", "usage_difference_gbp",
                     "billed_standing_gbp", "expected_standing_gbp", "standing_difference_gbp",
-                    "smart_meter_days", "findings"])
+                    "smart_meter_days", "peak_kwh_before_slot_records", "could_explain_gbp", "findings"])
         for p in _periods(audit, to):
             w.writerow([p.get("from"), p.get("to"), p.get("posted"), p.get("document_id"), p.get("days"),
                         p.get("charged"), p.get("billed_kwh"), p.get("meter_kwh"), p.get("kwh_diff"),
                         p.get("grid_kwh"), p.get("billed_usage"), p.get("meter_cost"), p.get("usage_diff"),
                         p.get("billed_standing"), p.get("expected_standing"), p.get("standing_diff"),
-                        p.get("meter_days"), " | ".join(f["detail"] for f in p.get("findings") or [])])
+                        p.get("meter_days"), p.get("unrecorded_slot_kwh"), p.get("unrecorded_slot_gbp"),
+                        " | ".join(f["detail"] for f in p.get("findings") or [])])
     elif kind == "daily":
         w.writerow(["bill_period_to", "date", "smart_meter_half_hours", "smart_meter_kwh", "inverter_meter_kwh",
                     "meter_priced_usage_gbp", "gridlock_kwh", "gridlock_estimate_gbp"])
@@ -101,13 +103,14 @@ def csv_text(data, kind, to=None):
                             d.get("meter_cost"), d.get("gridlock_kwh"), d.get("gridlock_cost")])
     elif kind == "halfhours":
         w.writerow(["bill_period_to", "start_local", "end_local", "kwh", "tariff_rate_p_per_kwh",
-                    "billed_rate_p_per_kwh", "smart_charge_slot", "cost_gbp", "free_session", "free_session_type"])
+                    "billed_rate_p_per_kwh", "smart_charge_slot", "slot_records_held", "cost_gbp",
+                    "free_session", "free_session_type"])
         for p in _periods(audit, to):
             for r in core_bills.half_hour_rows(data["halfhours"], data["hourly"], data["sessions"],
-                                               p["from"], p["to"], TZ, data.get("rates")):
+                                               p["from"], p["to"], TZ, data.get("rates"), data.get("slots")):
                 w.writerow([p.get("to"), r["start"], r["end"], r["kwh"], r["tariff_rate_p"], r["rate_p"],
-                            "yes" if r["smart_charge_slot"] else "", r["cost"],
-                            r["free_session"] or "", r["free_source"] or ""])
+                            "yes" if r["smart_charge_slot"] else "", "yes" if r["slots_known"] else "no",
+                            r["cost"], r["free_session"] or "", r["free_source"] or ""])
     elif kind == "sessions":
         w.writerow(["type", "session", "start_local", "end_local", "hours", "meter_kwh", "value_gbp"])
         for k in (audit.get("credits") or {}).get("free_sessions") or []:
@@ -206,7 +209,7 @@ def report_html(data, to=None):
 
     out.append("<h2>1. Charges against the meter</h2><table><tr><th>Period</th><th>Bill</th>"
                "<th class=n>Billed kWh</th><th class=n>Smart meter kWh</th><th class=n>Difference</th>"
-               "<th class=n>Billed usage</th><th class=n>Meter at tariff</th><th class=n>Billed standing</th>"
+               "<th class=n>Billed usage</th><th class=n>Meter at tariff</th><th class=n>Usage difference</th><th class=n>Billed standing</th>"
                "<th class=n>Expected standing</th><th class=n>Total charged</th></tr>")
     for p in periods:
         full = p.get("meter_days") == p.get("days")
@@ -219,11 +222,31 @@ def report_html(data, to=None):
             f"<td class=n>{_num(p.get('meter_kwh'))}{cover}</td>"
             f"<td class='n{' bad' if kd and kd > 1 else ''}'>{_signed(kd, '') if kd is not None else ''}</td>"
             f"<td class=n>{_gbp(p.get('billed_usage'))}</td><td class=n>{_gbp(p.get('meter_cost'))}</td>"
+            f"<td class='n{' bad' if (p.get('usage_diff') or 0) > 1 else ''}'>{_signed(p.get('usage_diff'))}</td>"
             f"<td class=n>{_gbp(p.get('billed_standing'))}</td><td class=n>{_gbp(p.get('expected_standing'))}</td>"
             f"<td class=n><b>{_gbp(p.get('charged'))}</b></td></tr>")
-    out.append("</table><p class=note>Smart meter kWh: the meter's own half-hourly readings as the supplier "
-               "holds them, summed over the billed dates. Meter at tariff: those hours priced at the rates the "
-               "supplier's data gives for each hour (smart-charge slots at the off-peak rate). Expected standing: "
+    out.append("</table>")
+    notes = []
+    for p in periods:
+        diff = p.get("usage_diff")
+        if diff is None:
+            continue
+        line = (f"{_date(p['from'])} to {_date(p['to'])}: billed usage {_gbp(p.get('billed_usage'))}, the meter's "
+                f"half-hours at your tariff {_gbp(p.get('meter_cost'))} ({_signed(diff)}).")
+        gap = p.get("unrecorded_slot_gbp")
+        if diff < -1 and gap and -diff <= gap + 1:
+            line += (f" Explained: {p.get('unrecorded_slot_kwh'):.1f} kWh fell in peak hours before the first "
+                     f"smart-charge slot on record ({_when(p.get('slot_records_from'))}); EDF billed slots at "
+                     f"off-peak, worth up to {_gbp(gap)}.")
+        elif abs(diff) <= 1:
+            line += " Reconciles."
+        notes.append(f"<li>{_e(line)}</li>")
+    if notes:
+        out.append("<h3>Reconciliation</h3><ul>" + "".join(notes) + "</ul>")
+    out.append("<p class=note>Smart meter kWh: the meter's own half-hourly readings as the supplier "
+               "holds them, summed over the billed dates. Meter at tariff: each half-hour at the tariff's published "
+               "rate, or the off-peak rate when it fell in one of EDF's smart-charge slots (its dispatch records). "
+               "Free hours are billed at the normal rate and credited separately (section 2). Expected standing: "
                "days in the period times the tariff's daily standing charge.</p>")
 
     out.append("<h2>2. Credits owed and paid</h2>")

@@ -249,9 +249,14 @@ def test_half_hours_are_priced_from_the_hour_and_tagged_with_sessions():
     priced = bills.half_hour_rows(hh, hourly, sessions, "2026-10-24", "2026-10-25", L, rates)
     assert [(r["tariff_rate_p"], r["rate_p"], r["smart_charge_slot"]) for r in priced] == [
         (34.465, 34.465, False), (34.465, 34.465, False), (6.66, 6.66, False)]
-    hourly["2026-10-24T13"]["cost"] = 0.2  # the supplier priced that peak hour at off-peak: a smart-charge slot
-    slot = bills.half_hour_rows(hh, hourly, sessions, "2026-10-24", "2026-10-24", L, rates)
-    assert slot[0]["rate_p"] == 6.66 and slot[0]["smart_charge_slot"] and slot[0]["tariff_rate_p"] == 34.465
+    slots = bills.merge_slots([], [{"start": "2026-10-24T14:30:00+01:00", "end": "2026-10-24T15:00:00+01:00",
+                                    "charge_in_kwh": -3}],
+                              [{"start": "2026-10-24T13:30:00+00:00", "end": "2026-10-24T14:00:00+00:00"}])
+    assert slots == [{"start": "2026-10-24T13:30:00+00:00", "end": "2026-10-24T14:00:00+00:00"}]
+    slot = bills.half_hour_rows(hh, hourly, sessions, "2026-10-24", "2026-10-24", L, rates, slots)
+    # 14:00 local isn't in the slot and comes before the first slot held; 14:30 is in it
+    assert [(r["rate_p"], r["smart_charge_slot"], r["slots_known"]) for r in slot] == [
+        (34.465, False, False), (6.66, True, True)]
 
 
 def test_usage_is_only_judged_when_every_day_is_costed():

@@ -1,3 +1,4 @@
+import glob
 import json
 import math
 import os
@@ -1819,8 +1820,10 @@ class GridLock(hass.Hass):
         if not day:
             return
         rec = self.savings_history.setdefault(day["date"], {})
-        new = {"meter_import_kwh": day["kwh"], "meter_import_cost": day["cost"],
-               "meter_standing": day["standing"]}
+        new = {"meter_standing": day["standing"]}
+        if rec.get("meter_source") != "halfhours":
+            # The exact half-hour pricing (_build_bill_audit) wins once it's in.
+            new.update({"meter_import_kwh": day["kwh"], "meter_import_cost": day["cost"]})
         if "offpeak_kwh" in day:
             new.update({"meter_offpeak_kwh": day["offpeak_kwh"], "meter_peak_kwh": day["peak_kwh"]})
         if rec.get("bill_import") is None:
@@ -1917,6 +1920,12 @@ class GridLock(hass.Hass):
             self._kraken_pages(core_bills.KRAKEN_STATEMENTS, account_id, "bills", token, max_pages=5))
         acct = core_bills.parse_kraken_agreements(
             self._kraken(core_bills.KRAKEN_AGREEMENTS, {"a": account_id}, token))
+        try:
+            self._kraken_completed = (self._kraken(
+                "query($a: String!) { completedDispatches(accountNumber: $a) { start end } }",
+                {"a": account_id}, token)["data"].get("completedDispatches") or [])
+        except Exception as exc:  # noqa: BLE001 - the integration's lists still count
+            self.log(f"Bills: couldn't read completed dispatches ({exc!r})", level="WARNING")
         try:
             self._fetch_half_hours(account_id, token, acct, tx)
         except Exception as exc:  # noqa: BLE001 - the receipts fall back to hourly figures
@@ -2096,14 +2105,34 @@ class GridLock(hass.Hass):
         credits = core_bills.credit_audit(sessions, tx, today, tariff_start=self._tariff_start())
         halfhours = self._load_json("meter_halfhours.json", {})
         rates = self._load_json("tariff_rates.json", [])
-        hh_days = {}   # date: [kWh, half-hours, cost or None]
+        slots = self._slot_history()
+        cheapest = min((r["p"] for r in rates), default=None)
+        dearest = max((r["p"] for r in rates), default=None)
+        hh_days = {}   # date: [kWh, half-hours, cost or None, peak kWh with no slot records]
         if halfhours:
             first = datetime.strptime(min(halfhours), "%Y-%m-%dT%H:%M").replace(tzinfo=timezone.utc).astimezone(tz).date()
-            for r in core_bills.half_hour_rows(halfhours, hourly, [], first, today, tz, rates):
-                x = hh_days.setdefault(r["date"], [0.0, 0, 0.0])
+            for r in core_bills.half_hour_rows(halfhours, hourly, [], first, today, tz, rates, slots):
+                x = hh_days.setdefault(r["date"], [0.0, 0, 0.0, 0.0])
                 x[0] += r["kwh"]
                 x[1] += 1
                 x[2] = None if (x[2] is None or r["cost"] is None or r.get("tariff_rate_p") is None) else x[2] + r["cost"]
+                if (not r["slots_known"] and cheapest is not None and (r.get("tariff_rate_p") or 0) > cheapest * 1.5
+                        and not r["free_session"]):
+                    x[3] += r["kwh"]
+        # Each whole day's exact cost becomes its meter figure everywhere
+        # (forecast, comparison): the supplier integration's own daily cost
+        # misses smart-charge slots it didn't see.
+        changed = False
+        for d, x in hh_days.items():
+            rec = self.savings_history.get(d)
+            if rec is None or x[1] < 46 or x[2] is None:
+                continue
+            if (rec.get("meter_import_cost"), rec.get("meter_source")) != (round(x[2], 4), "halfhours"):
+                rec.update({"meter_import_cost": round(x[2], 4), "meter_import_kwh": round(x[0], 3),
+                            "meter_source": "halfhours"})
+                changed = True
+        if changed:
+            self._save_json("savings_history.json", self.savings_history)
         periods = []
         for t in tx:
             if t.get("type") != "Charge" or t.get("is_reversed") or t.get("is_export") or not t.get("consumption"):
@@ -2128,6 +2157,13 @@ class GridLock(hass.Hass):
                 d += timedelta(days=1)
             audit = core_bills.audit_period(t, days, standing_p=self._standing_p_for(c["from"]))
             audit["daily"] = days
+            # Peak half-hours before the first smart-charge slot GridLock holds
+            # may have been slots: how much of any gap that could explain.
+            unknown = sum((hh_days.get(x["date"]) or [0, 0, 0, 0.0])[3] for x in days)
+            audit["unrecorded_slot_kwh"] = round(unknown, 2)
+            if unknown > 0.5 and cheapest is not None and dearest is not None:
+                audit["unrecorded_slot_gbp"] = round(unknown * (dearest - cheapest) / 100, 2)
+            audit["slot_records_from"] = slots[0]["start"] if slots else None
             periods.append(audit)
         periods.sort(key=lambda a: a["from"] or "", reverse=True)
         shortfalls = [{"kind": "credit", "amount": k["short"],
@@ -2146,6 +2182,33 @@ class GridLock(hass.Hass):
                             "agreements": sb.get("agreements") or [], "statements": sb.get("bills") or [],
                             "periods": periods, "credits": credits, "account_findings": shortfalls}
         self._save_json("bill_audit.json", self._bill_audit)
+
+    def _slot_history(self):
+        """Every smart-charge slot (the supplier's dispatches) GridLock has
+        seen, kept in dispatch_history.json: from the integration's own
+        stored history (HA's config is mounted at /homeassistant), the
+        dispatching sensor's started/completed lists, and Kraken's completed
+        dispatches (which only reach back about 12 hours, hence keeping
+        them). The supplier bills a peak half-hour inside one at off-peak."""
+        held = self._load_json("dispatch_history.json", [])
+        lists = []
+        for path in glob.glob("/homeassistant/.storage/*intelligent_dispatches_history_*"):
+            try:
+                with open(path) as f:
+                    hist = (json.load(f).get("data") or {}).get("history") or []
+            except (OSError, ValueError):
+                continue
+            for e in hist:
+                d = (e or {}).get("dispatches") or {}
+                lists += [d.get("started") or [], d.get("completed") or []]
+        if self.ent_dispatch:
+            for attr in ("started_dispatches", "completed_dispatches"):
+                lists.append(self.get_state(self.ent_dispatch, attribute=attr) or [])
+        lists.append(getattr(self, "_kraken_completed", None) or [])
+        merged = core_bills.merge_slots(held, *lists)
+        if merged != held:
+            self._save_json("dispatch_history.json", merged)
+        return merged
 
     def _daily_stat_changes(self, ids, days):
         """{statistic_id: {local date: change}} from HA's long-term statistics."""

@@ -627,18 +627,44 @@ def parse_measurements(nodes):
     return out
 
 
-def half_hour_rows(halfhours, hourly, sessions, day_from, day_to, tz, rates=None):
+def merge_slots(held, *lists):
+    """Smart-charge slots (the supplier's dispatches) as one sorted list of
+    {"start", "end"} in UTC, from any number of lists in any of the shapes
+    the integration and Kraken give them (offsets, extra keys)."""
+    seen = {}
+    for lst in (held,) + lists:
+        for w in lst or []:
+            if not isinstance(w, dict) or not w.get("start") or not w.get("end"):
+                continue
+            try:
+                a = datetime.fromisoformat(str(w["start"])).astimezone(timezone.utc)
+                b = datetime.fromisoformat(str(w["end"])).astimezone(timezone.utc)
+            except ValueError:
+                continue
+            if b > a:
+                seen[(a, b)] = {"start": a.isoformat(), "end": b.isoformat()}
+    return [seen[k] for k in sorted(seen)]
+
+
+def half_hour_rows(halfhours, hourly, sessions, day_from, day_to, tz, rates=None, slots=None):
     """Every half-hour of the meter between two local dates, priced: the
     meter's kWh; the tariff's published rate for it; the rate it should be
-    billed at (the published one, except a peak half-hour the supplier's own
-    hourly figures priced at the off-peak rate, which was a smart-charge
-    slot); and the free session it fell in. Without published rates, the
-    rate the hourly figures imply. Sorted, local times."""
+    billed at; and the free session it fell in. Sorted, local times.
+
+    The billed rate is the published one, except a peak half-hour inside a
+    smart-charge slot (slots: merge_slots() output), which the supplier
+    bills at the off-peak rate. slots_known says whether slot records
+    reach back to that half-hour: before the first one held, a peak
+    half-hour may have been a slot nobody recorded. Free sessions are
+    billed at the normal rate and credited later, so they're only tagged.
+    Without published rates, the rate the supplier's hourly figures imply."""
     rates = rates or []
     cheapest = min((r["p"] for r in rates), default=None)
     windows = [(datetime.fromisoformat(s["start"]).astimezone(timezone.utc),
                 datetime.fromisoformat(s["end"]).astimezone(timezone.utc), s)
                for s in sessions or [] if s.get("start") and s.get("end")]
+    slot_w = [(datetime.fromisoformat(w["start"]), datetime.fromisoformat(w["end"])) for w in slots or []]
+    first_slot = slot_w[0][0] if slot_w else None
     a, b = _d(day_from), _d(day_to)
     rows = []
     for key in sorted(halfhours):
@@ -647,16 +673,16 @@ def half_hour_rows(halfhours, hourly, sessions, day_from, day_to, tz, rates=None
         if not (a <= local.date() <= b):
             continue
         kwh = halfhours[key]
-        h = hourly.get(t.strftime("%Y-%m-%dT%H")) or {}
-        implied = (h["cost"] / h["kwh"] * 100) if h.get("kwh") and h.get("cost") is not None and h["kwh"] > 0.05 else None
         tariff = _band(rates, t)
         slot = False
         if tariff is not None:
             rate = tariff
-            if cheapest is not None and tariff > cheapest * 1.5 and implied is not None and implied < cheapest * 1.5:
+            if (cheapest is not None and tariff > cheapest * 1.5
+                    and any(s0 <= t < s1 for s0, s1 in slot_w)):
                 rate, slot = cheapest, True
         else:
-            rate = implied
+            h = hourly.get(t.strftime("%Y-%m-%dT%H")) or {}
+            rate = (h["cost"] / h["kwh"] * 100) if h.get("kwh") and h.get("cost") is not None and h["kwh"] > 0.05 else None
         free = next((s for s0, s1, s in windows if s0 <= t < s1), None)
         rows.append({"start": local.isoformat(timespec="minutes"),
                      "end": (t + timedelta(minutes=30)).astimezone(tz).isoformat(timespec="minutes"),
@@ -664,6 +690,7 @@ def half_hour_rows(halfhours, hourly, sessions, day_from, day_to, tz, rates=None
                      "tariff_rate_p": tariff,
                      "rate_p": round(rate, 3) if rate is not None else None,
                      "smart_charge_slot": slot,
+                     "slots_known": first_slot is not None and t >= first_slot,
                      "cost": round(kwh * rate / 100, 4) if rate is not None else None,
                      "free_session": (free or {}).get("code"), "free_source": (free or {}).get("source")})
     return rows

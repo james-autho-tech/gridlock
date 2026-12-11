@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.91.3 - 2026-12-11
+
+### Billing
+- Smart-charge slots kept in their own history (the EDF integration's stored dispatches, the dispatching sensor, EDF's completed dispatches) and used to price half-hours: a peak half-hour in a slot is billed at off-peak. Guessing slots from hourly costs priced October £41 above the bill; November now reconciles to the penny
+- Each day's meter cost is the exact half-hour pricing, for the forecast and the bill comparison too
+- Report: usage difference per bill and a reconciliation line; peak kWh before the first slot on record is shown with what it could explain
+- Half-hourly CSV adds whether slot records reach that half-hour
+
 ## 3.91.2 - 2026-12-11
 
 ### Billing
