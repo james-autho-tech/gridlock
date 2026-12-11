@@ -47,6 +47,7 @@ from core import cop_report as core_cop
 from core import ev_history as core_evh
 from core import daily_summary as core_summary
 from core import bills as core_bills
+from core import cold_watch as core_cold
 
 # First day the risk-profile comparison is trusted (see _publish savings).
 PROFILE_COMPARISON_VALID_FROM = "2026-10-21"
@@ -1051,6 +1052,8 @@ class GridLock(hass.Hass):
         self.run_every(self.poll_axle, "now+15", 600)
         # The evening summary to the phone, at the dashboard's chosen time.
         self.run_every(self._evening_summary_check, "now+45", 60)
+        # Cold Watch: freeze and cold-house alerts, opt-in (apps.yaml cold_watch:).
+        self._cold_watch_setup(a.get("cold_watch"))
         self._axle_mtime_seen = None
         # Once, before the first Autho Solar poll sends them: half-hours rebuilt
         # from the PV energy counter's history (a no-op once done).
@@ -1074,6 +1077,196 @@ class GridLock(hass.Hass):
         self._dash_mtime_seen = None
         self._dash_targets_seen = None
         self.run_every(self._watch_dashboard_settings, "now+30", 30)
+
+    # ------------------------------------------------------------------
+    # COLD WATCH (core/cold_watch.py): alerts only. It reads sensors and
+    # sends notifications; it never writes to heating, the heat pump or
+    # the battery.
+    # ------------------------------------------------------------------
+    COLD_STALE_HOURS = 6   # a reading not refreshed this long counts as offline
+
+    def _cold_watch_setup(self, raw):
+        self.cold_watch = None
+        if not isinstance(raw, dict) or not raw.get("active", True):
+            return
+        rooms = []
+        for r in raw.get("rooms") or [z["internal_temp_entity"] for z in self.thermal_zones
+                                       if not z.get("is_tank") and z.get("internal_temp_entity")]:
+            ent, name = (r.get("entity"), r.get("name")) if isinstance(r, dict) else (r, None)
+            if ent:
+                rooms.append((name or self._cold_watch_name(ent), ent))
+        prefix = raw.get("heatpump_prefix", self.gridwarm_diagnostic_prefix)
+        antifreeze, hp_probe = {}, []
+        if prefix:
+            for suffix, label in (("status_bit_1_anti_freezing", "frost protection"),
+                                  ("status_bit_1_anti_freezing_operation_for_water_tank",
+                                   "tank frost protection")):
+                ent = f"binary_sensor.{prefix}_{suffix}"
+                if self.entity_exists(ent):
+                    antifreeze[label] = ent
+            amb = f"sensor.{prefix}_outdoor_ambient_temperature"
+            hp_probe = [e for e in [amb, *antifreeze.values()] if self.entity_exists(e)]
+        outdoor = raw.get("outdoor_entity") or next(
+            (z["external_temp_entity"] for z in self.thermal_zones if z.get("external_temp_entity")), None)
+        pipe = raw.get("pipe_sensor")
+        self.cold_watch = {
+            "cfg": core_cold.settings(raw),
+            "pipe": pipe, "pipe_name": raw.get("pipe_name") or (self._cold_watch_name(pipe) if pipe else None),
+            "rooms": rooms, "outdoor": outdoor, "weather": raw.get("weather_entity"),
+            "grid": raw.get("grid_status_entity") or self.ent_grid_connection_status,
+            "soc": raw.get("soc_entity") or self.ent_soc,
+            "antifreeze": antifreeze, "hp_probe": hp_probe, "notify": raw.get("notify"),
+        }
+        self._cold_state = self._load_json("cold_watch_state.json", {})
+        self.log(f"Cold Watch: pipes {pipe or 'off'}, rooms {[n for n, _ in rooms]}, outdoor {outdoor}, "
+                 f"heat pump {list(antifreeze) or 'off'}")
+        self.run_every(self._cold_watch_check, "now+60", 60)
+
+    def _cold_watch_name(self, ent):
+        name = str(self.get_state(ent, attribute="friendly_name") or ent.split(".", 1)[-1])
+        return re.sub(r"\s+Temperature$", "", name, flags=re.I)
+
+    def _cold_watch_temp(self, ent, now):
+        """A temperature, or None if unavailable or not refreshed for
+        COLD_STALE_HOURS (a dead battery sensor can keep its last value)."""
+        if not ent:
+            return None
+        full = self.get_state(ent, attribute="all")
+        if not isinstance(full, dict) or full.get("state") in (None, "unknown", "unavailable"):
+            return None
+        attrs = full.get("attributes") or {}
+        v = (attrs.get("current_temperature") if ent.startswith("climate.")
+             else attrs.get("temperature") if ent.startswith("weather.") else full.get("state"))
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            return None
+        ts = full.get("last_reported") or full.get("last_updated")
+        try:
+            if ts and now - self._iso(ts) > timedelta(hours=self.COLD_STALE_HOURS):
+                return None
+        except (TypeError, ValueError):
+            pass
+        return v if math.isfinite(v) else None
+
+    def _cold_watch_outdoor(self, now):
+        v = self._cold_watch_temp(self.cold_watch["outdoor"], now)
+        if v is None:
+            for ent in self._weather_candidates(self.cold_watch["weather"]):
+                v = self._cold_watch_temp(ent, now)
+                if v is not None:
+                    break
+        return v
+
+    def _cold_watch_check(self, kwargs):
+        try:
+            self._cold_watch_inner()
+        except Exception as exc:  # noqa: BLE001 - an alert bug must never touch anything else
+            self.log(f"Cold Watch check failed: {exc!r}", level="WARNING")
+
+    def _cold_watch_inner(self):
+        cw = self.cold_watch
+        now = self.get_now()
+        def onoff(ent):
+            s = self.get_state(ent)
+            return None if s in (None, "unknown", "unavailable") else s == "on"
+        readings = {
+            "pipe_name": cw["pipe_name"] if cw["pipe"] else None,
+            "pipe": self._cold_watch_temp(cw["pipe"], now),
+            "rooms": {n: self._cold_watch_temp(e, now) for n, e in cw["rooms"]},
+            "outdoor": self._cold_watch_outdoor(now),
+            "grid_status": self.get_state(cw["grid"]) if cw["grid"] else None,
+            "soc": self.get_float_state(cw["soc"], None),
+            "antifreeze": {n: onoff(e) for n, e in cw["antifreeze"].items()},
+            "hp_online": (any(self.get_state(e) not in (None, "unknown", "unavailable")
+                              for e in cw["hp_probe"]) if cw["hp_probe"] else None),
+        }
+        self._cold_state, events = core_cold.step(self._cold_state, now, readings, cw["cfg"])
+        self._cold_watch_frost(now, events)
+        for ev in events:
+            self._cold_watch_send(ev)
+        self._save_json("cold_watch_state.json", self._cold_state)
+        self._cold_watch_publish(readings)
+
+    def _cold_watch_frost(self, now, events):
+        """Once an evening from frost_warn_time: tonight's forecast low."""
+        cw, st = self.cold_watch, self._cold_state
+        local = now.astimezone(self._local_tz())
+        today = local.date().isoformat()
+        if (local.strftime("%H:%M") < cw["cfg"]["frost_warn_time"] or local.hour >= 23
+                or st.get("frost_day") == today):
+            return
+        if st.get("frost_tried") and (now - self._iso(st["frost_tried"])).total_seconds() < 1800:
+            return
+        st["frost_tried"] = now.isoformat()
+        for ent in self._weather_candidates(cw["weather"]):
+            try:
+                resp = self.call_service("weather/get_forecasts", entity_id=ent,
+                                         type="hourly", return_response=True) or {}
+            except Exception:  # noqa: BLE001 - try the next weather entity
+                continue
+            pts = []
+            for p in self._forecast_points(resp, ent):
+                try:
+                    pts.append((self._iso(p["datetime"]).astimezone(self._local_tz()), float(p["temperature"])))
+                except (KeyError, TypeError, ValueError):
+                    continue
+            if not pts:
+                continue
+            st["frost_day"] = today
+            hit = core_cold.frost_warning(pts, local, cw["cfg"])
+            self.log(f"Cold Watch: frost check from {ent}: "
+                     + (f"low {hit[0]:.1f} C at {hit[1]:%H:%M}" if hit else "no frost warning tonight"))
+            if hit:
+                title, msg = core_cold.frost_message(*hit, cw["pipe_name"] if cw["pipe"] else None)
+                events += [{"kind": "notify", "tag": core_cold.TAGS["frost"], "title": title,
+                            "message": msg, "urgent": False},
+                           {"kind": "log", "tag": core_cold.TAGS["frost"], "title": title, "message": msg}]
+            return
+
+    def _cold_watch_send(self, ev):
+        if ev["kind"] == "log":
+            self.log(f"Cold Watch: {ev['title']}: {ev['message']}")
+            self.call_service("logbook/log", name="GridLock Cold Watch",
+                              message=f"{ev['title']}: {ev['message']}")
+            return
+        service = self.cold_watch["notify"] or self._phone_service()
+        if not service:
+            if ev["kind"] == "notify":
+                self.call_service("persistent_notification/create", title=ev["title"],
+                                  message=ev["message"], notification_id=ev["tag"])
+            return
+        svc = service.replace(".", "/", 1)
+        try:
+            if ev["kind"] == "clear":
+                self.call_service(svc, message="clear_notification", data={"tag": ev["tag"]})
+            else:
+                data = {"tag": ev["tag"]}
+                if ev["urgent"]:
+                    data["push"] = {"interruption-level": "time-sensitive"}
+                self.call_service(svc, title=ev["title"], message=ev["message"], data=data)
+        except Exception as exc:  # noqa: BLE001 - fall back so the alert isn't lost
+            self.log(f"Cold Watch notify failed ({exc!r}); persistent notification instead", level="WARNING")
+            if ev["kind"] == "notify":
+                self.call_service("persistent_notification/create", title=ev["title"],
+                                  message=ev["message"], notification_id=ev["tag"])
+
+    def _cold_watch_publish(self, r):
+        act = self._cold_state.get("active", {})
+        alerts = [k for k in act if not k.endswith("_blind")]
+        rates = {n: core_cold.cooling_rate(self._cold_state.get("samples", {}).get(n, []))
+                 for n in r["rooms"]}
+        self.set_state("sensor.gridlock_cold_watch",
+                       state="alert" if alerts else "blind" if act else "ok",
+                       attributes={"friendly_name": "GridLock Cold Watch",
+                                   "icon": "mdi:snowflake-thermometer",
+                                   "alerts": alerts, "blind": [k for k in act if k.endswith("_blind")],
+                                   "pipe": r["pipe"], "outdoor": r["outdoor"],
+                                   "rooms": {n: {"temp": t, "rate_c_per_h": (round(rates[n], 2)
+                                                                             if rates[n] is not None else None)}
+                                             for n, t in r["rooms"].items()},
+                                   "outage": core_cold.is_outage(r["grid_status"]),
+                                   "antifreeze": r["antifreeze"], "hp_online": r["hp_online"]})
 
     # ------------------------------------------------------------------
     # PERSISTENCE (namespaced per site — see initialize()'s docstring note)

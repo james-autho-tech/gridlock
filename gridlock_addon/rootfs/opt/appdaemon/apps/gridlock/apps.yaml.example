@@ -626,6 +626,15 @@ gridlock:
   # day). Advisory only: GridLock can't request or influence when
   # Octopus actually grants dispatch, only flag that it's worth trying.
 
+  # --- Cold Watch (freeze and cold-house alerts; alerts only) ---
+  # Off unless this block is here. All keys and defaults are in DOCS.md.
+  # cold_watch:
+  #   pipe_sensor: sensor.garage_temperature
+  #   pipe_name: Garage
+  #   rooms:                       # default: GridWarm's room zones
+  #     - { name: Bedroom, entity: sensor.bedroom_temperature }
+  #   weather_entity: weather.forecast_home
+
   # --- Battery health (Forecast tab) ---
   # Auto-discovered by default (Sigenergy "pcs"/"cell"/
   # "state_of_health" sensors) — only set these if the Discovered

@@ -11,8 +11,8 @@ operational modes (`eco` / `balanced` / `max_profit`, see
 EV (Hypervolt) protection with load separation, Saving Session auto-join
 + force export, Storm Watch (Met Office red warnings, SSEN Power Track
 outages, manual toggle), a 15-minute HA/Solcast failsafe deadman switch,
-tariff comparison, safe-mode fault handling, and a heartbeat for the
-HA-side watchdog.
+tariff comparison, safe-mode fault handling, a heartbeat for the
+HA-side watchdog, and Cold Watch (freeze and cold-house alerts, alerts only).
 
 The optimiser and adapters live in
 `gridlock_addon/rootfs/opt/appdaemon/apps/gridlock/core/` as plain,
@@ -86,6 +86,9 @@ entities discovery gets wrong for it directly in that block's own
   forecast vs actual outcome; profile_comparison_history/_totals —
   what each battery_risk_profile's own morning plan predicts, day by
   day and summed)
+- `sensor.gridlock_cold_watch` (ok / alert / blind; pipe, outdoor and room
+  temperatures with each room's cooling rate, active alerts; only with a
+  `cold_watch:` block, see DOCS.md)
 - `sensor.gridlock_carbon_intensity` (GB grid carbon intensity, gCO2/kWh,
   from National Grid ESO's public API — informational only, not
   factored into cost planning)

@@ -797,6 +797,48 @@ entities it resolved and their full list — check the add-on log for a line
 starting "GridWarm diagnostics: watching N entities" to confirm your
 config actually took effect before checking the dashboard.
 
+## Cold Watch: freeze and cold-house alerts
+
+Alerts only. Cold Watch reads sensors and notifies; it never changes heating, the heat pump, the battery or any
+GridLock setting. Off unless apps.yaml has a `cold_watch:` block. Checked every minute.
+
+| Watch | Alerts when | Ends when |
+|---|---|---|
+| Pipes (`pipe_sensor`) | below 3 C for 20 min; again below 1 C | back above 5 C, or the sensor stops reporting (says so) |
+| Frost tonight | from 18:00, the hourly forecast low before 09:00 is below -2 C (once an evening, normal priority) | - |
+| Cold house (`rooms`) | any room below 12 C for 30 min, with its cooling rate over 3 h and hours until 10 C | every room 1 C above the limit, or the cold room's sensor stops reporting (says so) |
+| Power cut | the same, at 14 C, while the grid status isn't `on_grid`, with the battery SoC | as above; the grid coming back lowers the limit to 12 C |
+| Heat pump frost protection | its anti-freezing flags are on for 30 min (every start and stop goes to the logbook) | the flag goes off, or the controller stops reporting it (says so) |
+| Heat pump controller offline | unreadable for 15 min while it's below 2 C outside | back online, or 4 C or warmer outside |
+
+A sensor that's unavailable, or hasn't reported for 6 hours, counts as offline. If the only sensor a watch has is
+offline for an hour (the pipe sensor on a cold night, every room), a "blind" message says so rather than going quiet.
+Real risks are sent as iOS time-sensitive; each alert carries a tag, so its follow-ups ("back to 5.2 C") replace it
+on the phone. Every alert also goes to the HA logbook as "GridLock Cold Watch".
+
+```yaml
+  cold_watch:
+    pipe_sensor: sensor.climate_sensor_w100_temperature   # the coldest spot with pipes
+    pipe_name: Garage
+    rooms:                     # default: GridWarm's room zones
+      - { name: Bedroom 4, entity: sensor.bedroom_4_qing_thermo_temperature }
+      - { name: Downstairs, entity: climate.smart_thermostat_x }   # climate: current_temperature
+    outdoor_entity: sensor.openweathermap_temperature   # default: GridWarm's external_temp_entity
+    weather_entity: weather.forecast_home    # for the frost forecast; default: any that serves hourly
+    grid_status_entity: sensor.sigen_plant_grid_connection_status   # default: the discovered one
+    soc_entity: sensor.sigen_plant_battery_state_of_charge          # default: sigen_soc
+    # heatpump_prefix: loft_heatpump_controller   # default: gridwarm.diagnostics.entity_prefix
+    # notify: notify.mobile_app_yourphone         # default: the dashboard's phone
+    # Thresholds (defaults shown): pipe_alert_c 3, pipe_alert_minutes 20, pipe_severe_c 1,
+    # pipe_clear_c 5, frost_forecast_c -2, frost_warn_time "18:00", room_alert_c 12,
+    # outage_room_alert_c 14, room_alert_minutes 30, room_clear_margin_c 1, rate_window_hours 3,
+    # rate_target_c 10, antifreeze_alert_minutes 30, hp_offline_minutes 15, hp_offline_outdoor_c 2,
+    # stale_minutes 15, blind_minutes 60
+```
+
+Cold Watch sends to the phone even with the dashboard's alerts switch off; with no phone set it uses HA's
+persistent notifications. Server shutdown in a power cut isn't part of it.
+
 ## Octoplus sessions (Saving/Power Down + Power Up/Free Electricity)
 
 **Saving Sessions (aka Power Down)** — GridLock auto-joins every

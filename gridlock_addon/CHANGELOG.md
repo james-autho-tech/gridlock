@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.92.0 - 2026-12-11
+
+### Cold Watch (new, alerts only)
+- Pipe freeze: alert below 3 C for 20 min, again below 1 C, all clear above 5 C
+- Frost tonight: evening warning when the forecast low is below -2 C
+- Cold house: any room below 12 C for 30 min, with cooling rate and hours until 10 C
+- Power cut: same alert at 14 C while off grid, with the battery SoC
+- Heat pump frost protection logged; alert after 30 min, or controller offline 15 min below 2 C outside
+- Sensor offline or silent: alert says so and ends instead of going quiet
+- Time-sensitive for real risk, tagged so follow-ups replace the alert; everything in the logbook
+- `sensor.gridlock_cold_watch`; opt-in `cold_watch:` block in apps.yaml
+
 ## 3.91.9 - 2026-12-11
 
 ### Fixes
