@@ -19,6 +19,19 @@ input_boolean:
   gridlock_storm_watch:
     name: GridLock Storm Watch (manual)
     icon: mdi:weather-lightning-rainy
+  gridlock_rota_watch:
+    name: GridLock Rota Watch (manual)
+    icon: mdi:transmission-tower-off
+
+# Rota Watch: the start of our block's next rota power cut, typed in from
+# the published schedule. Pre-heating before a block needs it; without it
+# Rota Watch only keeps the battery full. A time in the past is ignored.
+input_datetime:
+  gridlock_rota_next_block:
+    name: GridLock Rota next block
+    icon: mdi:calendar-clock
+    has_date: true
+    has_time: true
 
 template:
   # Bridges Home Assistant's Label registry into a normal entity state —

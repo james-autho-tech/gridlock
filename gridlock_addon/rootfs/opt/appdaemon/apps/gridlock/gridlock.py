@@ -48,6 +48,7 @@ from core import ev_history as core_evh
 from core import daily_summary as core_summary
 from core import bills as core_bills
 from core import cold_watch as core_cold
+from core import rota as core_rota
 
 # First day the risk-profile comparison is trusted (see _publish savings).
 PROFILE_COMPARISON_VALID_FROM = "2026-10-21"
@@ -649,6 +650,19 @@ class GridLock(hass.Hass):
         # _estimated_outage_hours), since it's real data rather than a guess.
         self.storm_fallback_hours = float(a.get("storm_fallback_hours", 10.0))
 
+        # Rota Watch (core/rota.py): UK rolling power cuts. Triggered by the
+        # Readiness package's national signals reading "fail" (a "warn" is
+        # only a supply warning and does nothing), or the manual switch.
+        self.rota_sources = core_rota.clean_triggers(a.get("rota_watch_entity"))
+        self.rota_manual_entity = a.get("rota_watch_manual_entity", core_rota.MANUAL_ENTITY)
+        self.rota_next_block_entity = a.get("rota_next_block_entity", core_rota.NEXT_BLOCK_ENTITY)
+        self.rota_block_letter_entity = a.get("rota_block_letter_entity", core_rota.BLOCK_LETTER_ENTITY)
+        self.rota_block_letter = a.get("rota_block")
+        self.rota_block_hours = float(a.get("rota_block_hours", core_rota.DEFAULT_BLOCK_HOURS))
+        self.rota_target_soc = float(a.get("rota_target_soc", 100.0))
+        self.rota_preheat = bool(a.get("rota_preheat", True))
+        self.rota_preheat_boost_c = float(a.get("rota_preheat_boost_c", 0.5))
+
         # Main fuse (Amps) load management — a pure live safety override,
         # not part of the LP optimiser at all: the optimizer has no
         # visibility into the EV/hot tub/heat pump loads that could
@@ -760,6 +774,9 @@ class GridLock(hass.Hass):
 
         self.notify_service = a.get("notify_service")
         self._prev_storm_active = False
+        self._prev_rota_active = False
+        self._rota_seen_off = set()
+        self._rota_notified = set()
         self._prev_ev_protection = False
         self._prev_off_grid = False
         self._prev_storm_reserve_sufficient = False
@@ -1026,6 +1043,11 @@ class GridLock(hass.Hass):
                 self.listen_state(self.on_trigger, ent)
             elif ent:
                 self.log(f"Storm Watch entity '{ent}' not found", level="WARNING")
+        for ent in [e for e, _ in self.rota_sources] + [self.rota_manual_entity, self.rota_next_block_entity]:
+            if ent and self.entity_exists(ent):
+                self.listen_state(self.on_trigger, ent)
+            elif ent:
+                self.log(f"Rota Watch entity '{ent}' not found", level="WARNING")
         if self.ent_saving_events and self.entity_exists(self.ent_saving_events):
             self.listen_state(self.on_saving_event, self.ent_saving_events)
             self.check_and_join_sessions()
@@ -3737,6 +3759,199 @@ class GridLock(hass.Hass):
                     return f"{sev}: {headline}"
         return None
 
+    # ------------------------------------------------------------------
+    # ROTA WATCH (core/rota.py): UK rolling power cuts
+    # ------------------------------------------------------------------
+    def rota_active(self):
+        """Why Rota Watch is on, or None. Missing trigger entities are
+        skipped (warned about once at start-up), never an error."""
+        manual = self.get_state(getattr(self, "rota_manual_entity", core_rota.MANUAL_ENTITY)) == "on"
+
+        def read(ent):
+            if not self.entity_exists(ent):
+                return None
+            obj = self.get_state(ent, attribute="all") or {}
+            return obj.get("state"), obj.get("attributes") or {}
+        return core_rota.trigger_reason(getattr(self, "rota_sources", None) or [], read, manual)
+
+    def _rota_next_block(self):
+        """The block start James typed in, as an aware datetime, or None."""
+        ent = getattr(self, "rota_next_block_entity", core_rota.NEXT_BLOCK_ENTITY)
+        if not ent or not self.entity_exists(ent):
+            return None
+        obj = self.get_state(ent, attribute="all") or {}
+        return core_rota.parse_block_start(obj.get("state"), obj.get("attributes"), self._local_tz())
+
+    def _rota_letter(self):
+        ent = getattr(self, "rota_block_letter_entity", core_rota.BLOCK_LETTER_ENTITY)
+        val = self.get_state(ent) if ent and self.entity_exists(ent) else None
+        if not val or str(val).lower() in ("unknown", "unavailable"):
+            val = None
+            for src, _ in getattr(self, "rota_sources", None) or []:
+                if self.entity_exists(src):
+                    val = self.get_state(src, attribute="rota_block")
+                    if val:
+                        break
+        val = val or getattr(self, "rota_block_letter", None)
+        return str(val).strip().upper() if val else None
+
+    def _grid_status_known(self):
+        ent = getattr(self, "ent_grid_connection_status", None)
+        if not ent:
+            return False
+        return self.get_state(ent) not in (None, "", "unknown", "unavailable")
+
+    def _rota_dhw_minutes(self):
+        """GridLock's own estimate of how long the tank takes from where it
+        is now to its normal (night) target -- the same sum the hot water
+        planner sizes its runs with. 0 when there's no tank or no reading."""
+        try:
+            ui_zones, _ = self._ui_space_heating_zone()
+        except Exception:  # noqa: BLE001 - no dashboard zone: just the yaml ones
+            ui_zones = []
+        for zone in list(ui_zones or []) + list(getattr(self, "thermal_zones", None) or []):
+            d = zone.get("dhw")
+            if not d:
+                continue
+            tank = self._thermal_internal_temp(zone)
+            if tank is None:
+                return 0.0
+            to = float(d.get("night_target", 48.0))
+            params = zone["params"]
+            mass = max(params.thermal_mass_wh_per_c, 1.0)
+            hp_lim = d.get("hp_max_tank_temp", 55.0)
+            out_w = max((params.heat_max_power or 3500.0) * d.get("quiet_output_factor", 1.0), 500.0)
+            mins = ((max(0.0, min(to, hp_lim) - tank) * mass) / out_w
+                    + (max(0.0, to - max(tank, hp_lim)) * mass)
+                    / max(d.get("immersion_power_w", 2000.0), 500.0)) * 60.0
+            return mins + 10.0 if mins > 0 else 0.0
+        return 0.0
+
+    def _rota_state(self, now):
+        """Rota Watch's view of this tick, worked out once and shared by
+        the battery, the heating and the status sensor."""
+        cache = getattr(self, "_rota_cache", None)
+        if cache and cache[0] == now:
+            return cache[1]
+        hours = getattr(self, "rota_block_hours", core_rota.DEFAULT_BLOCK_HOURS)
+        try:
+            reason = self.rota_active()
+        except Exception as exc:  # noqa: BLE001 - a bad trigger entity never takes the tick down
+            self.log(f"Rota Watch: reading the triggers failed: {exc!r}", level="WARNING")
+            reason = None
+        try:
+            start = core_rota.current_block(self._rota_next_block(), now, hours)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"Rota Watch: reading the next block failed: {exc!r}", level="WARNING")
+            start = None
+        try:
+            grid_off = bool(self.grid_connection_off())
+        except Exception:  # noqa: BLE001 - unknown grid state is treated as on-grid
+            grid_off = False
+        grid_known = self._grid_status_known() or grid_off
+        seen = getattr(self, "_rota_seen_off", None)
+        if seen is None:
+            seen = self._rota_seen_off = set()
+        key = start.isoformat() if start else None
+        if key and grid_off and now >= start:
+            seen.add(key)
+        try:
+            dhw_min = self._rota_dhw_minutes()
+        except Exception:  # noqa: BLE001
+            dhw_min = 0.0
+        lead = core_rota.preheat_lead_minutes(dhw_min)
+        phase = (core_rota.block_phase(now, start, hours, lead, grid_off=grid_off,
+                                       grid_known=grid_known, seen_off=key in seen)
+                 if reason else "none")
+        st = {"reason": reason, "start": start, "key": key, "phase": phase, "hours": hours,
+              "lead_min": lead, "dhw_min": dhw_min, "grid_off": grid_off, "grid_known": grid_known,
+              "preheat": bool(reason) and bool(getattr(self, "rota_preheat", True)) and phase == "preheat",
+              "idle": phase == "block"}
+        self._rota_cache = (now, st)
+        return st
+
+    def _rota_tick(self, now):
+        """Publishes sensor.gridlock_rota_status and sends Rota Watch's
+        phone notifications. Runs after the heating control, so the
+        pre-heat word reflects what was commanded this tick."""
+        st = self._rota_state(now)
+        reason, start, hours = st["reason"], st["start"], st["hours"]
+        tz = self._local_tz()
+        soc = self.get_float_state(self.ent_soc, 0.0)
+        target = getattr(self, "rota_target_soc", 100.0)
+        batt_hours = self._battery_hours(soc, now)
+        usable = max(0.0, soc - self.floor_soc) / 100.0 * self.cfg.battery_kwh
+        one_block = core_rota.block_kwh(self._expected_load_kwh(start or now, hours),
+                                        getattr(self.cfg, "reserve_margin_pct", 0.15))
+        covered = core_rota.blocks_covered(usable, one_block)
+        letter = self._rota_letter()
+        heating_now = any((getattr(self, "_rota_preheating", None) or {}).values())
+        pre_word = core_rota.preheat_state(bool(getattr(self, "rota_preheat", True)), bool(reason),
+                                           start, st["phase"], heating_now)
+        mins_to = (start - now).total_seconds() / 60.0 if start else None
+        text = core_rota.summary(letter, start, hours, now, tz, soc, target, batt_hours)
+        name = f"block {letter}" if letter else "our block"
+        cover_txt = (f"Battery {soc:.0f}%, about {batt_hours:.0f} h of normal use"
+                     if batt_hours is not None else f"Battery {soc:.0f}%")
+        if covered is not None:
+            cover_txt += f", {covered:.1f} blocks of {hours:g} h"
+
+        if bool(reason) != bool(getattr(self, "_prev_rota_active", False)):
+            if reason:
+                self._notify("GridLock: Rota Watch active",
+                             f"{reason}. {cover_txt}. Charging to {target:.0f}% at any price and holding "
+                             "with no exports, topping back up whenever the grid is on so the battery is "
+                             "full before every block."
+                             + ("" if start else " Set GridLock Rota next block to the published start "
+                                                 "time and the house is pre-heated before it."))
+            else:
+                self._notify("GridLock: Rota Watch cleared",
+                             f"{cover_txt}. Back to normal cost-optimised planning.")
+                self._rota_notified = set()
+        self._prev_rota_active = bool(reason)
+
+        notified = getattr(self, "_rota_notified", None)
+        if notified is None:
+            notified = self._rota_notified = set()
+        if reason and start is not None:
+            if st["phase"] == "preheat" and st["preheat"] and (st["key"], "preheat") not in notified:
+                notified.add((st["key"], "preheat"))
+                self._notify(f"GridLock: pre-heating for {name}",
+                             f"{text}. Heating the hot water to its normal target and warming the house a "
+                             "little before the block. During it the heat pump idles except for frost "
+                             "protection.")
+            if (st["phase"] in ("waiting", "preheat") and mins_to is not None
+                    and 0 < mins_to <= core_rota.NOTICE_MIN and (st["key"], "notice") not in notified):
+                notified.add((st["key"], "notice"))
+                self._notify(f"GridLock: {name} off in {mins_to:.0f} min", f"{text}.")
+
+        self.set_state("sensor.gridlock_rota_status",
+                       state="Active" if reason else "Clear",
+                       attributes={"friendly_name": "GridLock Rota Watch",
+                                   "icon": "mdi:transmission-tower-off" if reason else "mdi:transmission-tower",
+                                   "reason": reason or "No rota power cut warnings",
+                                   "summary": text if reason else "Clear",
+                                   "block": letter,
+                                   "block_hours": hours,
+                                   "next_block": start.isoformat() if start else None,
+                                   "next_block_text": core_rota.when_text(start, now, tz) if start else None,
+                                   "block_end_text": (core_rota.hhmm(start + timedelta(hours=hours), tz)
+                                                      if start else None),
+                                   "minutes_to_block": round(mins_to) if mins_to is not None else None,
+                                   "phase": st["phase"],
+                                   "target_soc": target,
+                                   "battery_soc": round(soc, 1),
+                                   "battery_hours": round(batt_hours, 1) if batt_hours is not None else None,
+                                   "usable_reserve_kwh": round(usable, 2),
+                                   "block_kwh": round(one_block, 2),
+                                   "blocks_covered": round(covered, 2) if covered is not None else None,
+                                   "covers_block": "yes" if covered is not None and covered >= 1.0 else "no",
+                                   "preheat_enabled": "on" if getattr(self, "rota_preheat", True) else "off",
+                                   "preheat_state": pre_word,
+                                   "preheat_starts": ((start - timedelta(minutes=st["lead_min"])).isoformat()
+                                                      if start else None),
+                                   "trigger_entities": [e for e, _ in getattr(self, "rota_sources", None) or []]})
+
     def _ev_is_charging(self):
         """Whether the EV is genuinely drawing charge current right now.
         Prefers the EV's own power reading — real current flowing is the
@@ -5632,9 +5847,30 @@ class GridLock(hass.Hass):
         else:
             needed = low or lg_due or deadline <= run_slots or by is not None
         skipped = False
+        # Rota Watch pre-heat (core/rota.py): in the window before a known
+        # block, the tank is heated to its normal (night) target, booked as
+        # a top-up that ends when the block starts -- the time-bound stop
+        # that doesn't depend on the tank sensor. The setpoint is lifted
+        # just past the unit's start point, as for the night fill, so the
+        # unit actually starts for a nearly-full tank.
+        rota = self._rota_state(now)
+        if (rota["preheat"] and not committed and not lg.get("phase") and not lg_due
+                and tank_temp is not None and rota["start"] is not None):
+            rota_to = float(d.get("night_target", setpoint))
+            if tank_temp < rota_to - 1.0:
+                to = min(max(rota_to, d.get("max_daily_setpoint", 55.0)),
+                         max(rota_to, round(tank_temp + hyst + 1.0)))
+                committed = {"start": now.isoformat(), "end": rota["start"].isoformat(),
+                             "start_temp": tank_temp, "top_up": True, "to": to, "rota": True}
+                state["dhw_window"] = committed
+                self._log_decision(f"GridWarm: {zone['name']} rota pre-heat",
+                                   f"Heating the tank from {tank_temp:.0f}°C to {to:.0f}°C before the "
+                                   f"{rota['start'].astimezone(self._local_tz()).strftime('%H:%M')} block")
         # A running legionella cycle never gets a fresh window booked under
-        # it -- when its window ends the cycle stops (below), full stop.
-        if not committed and window and window[0] == 0 and needed and not lg.get("phase"):
+        # it -- when its window ends the cycle stops (below), full stop. Nor
+        # does a rota block: the heat pump idles through it.
+        if (not committed and window and window[0] == 0 and needed and not lg.get("phase")
+                and rota["phase"] != "block"):
             horizon = max(run_slots, deadline)
             # The night's fill never skips on "warm enough": it's what
             # tomorrow's water comes from.
@@ -5821,7 +6057,8 @@ class GridLock(hass.Hass):
                   "guarantee" if needed else "none")
         return {"heat_now": committed is not None,
                 "committed": committed is not None,
-                "reason": reason,
+                "reason": "rota_preheat" if committed and committed.get("rota") else reason,
+                "rota_preheat": "yes" if committed and committed.get("rota") else "no",
                 "setpoint_wanted": setpoint_wanted,
                 "daily_target": daily_target, "daily_loss_c": daily_loss_c,
                 "ready_target": ({"by": (self._slot_floor(now) + timedelta(minutes=SLOT_MIN * ready_target["slots"])).isoformat(),
@@ -6731,7 +6968,9 @@ class GridLock(hass.Hass):
         storm = self.storm_active()
         islanded = self.grid_connection_off()
         axle_now = core_axle.event_at(self._axle_events, now)
-        blocked_now = ("Storm Watch" if storm else "power cut" if islanded else "Axle event" if axle_now else None)
+        rota_block = self._rota_state(now)["idle"]
+        blocked_now = ("Storm Watch" if storm else "power cut" if islanded else "rota block" if rota_block
+                       else "Axle event" if axle_now else None)
 
         new_state, view = {}, {}
         planned_by_power = {}
@@ -7227,17 +7466,54 @@ class GridLock(hass.Hass):
             command = core_thermal.decide_heating_command(
                 result["desired_heating_on"], result["current_temp"],
                 zone["control_safety_min_temp"], off_duration_hours, zone["control_max_off_hours"])
-        # Power cut: the battery is all there is. Hot water waits; space
-        # heating only runs if the house is getting dangerously cold, then
-        # at the gentlest flow until it's back above the stop temperature.
+        # Rota Watch pre-heat (core/rota.py): in the 60 to 90 min before a
+        # known block, a small boost so the house goes into the block warm.
+        # Within the zone's own limits: never above its flow_max (or a
+        # warm-up's cap), adding at most the gentle-recovery cap. Two stops,
+        # one not needing the room sensor: the room reaching the boost, and
+        # the block starting (the window is time-bound). No room reading
+        # means no boost. The hot water's half is a run booked in _plan_dhw.
+        rota = self._rota_state(now)
+        is_tank = bool(zone.get("dhw") or zone.get("is_tank") or zone.get("tank_litres"))
+        preheating = False
+        if is_tank:
+            preheating = bool(command) and (result.get("dhw") or {}).get("rota_preheat") == "yes"
+        elif rota["preheat"] and not no_reading and result.get("current_temp") is not None:
+            base = result.get("target_temp")
+            boost_to = (base if base is not None else 20.0) + getattr(self, "rota_preheat_boost_c", 0.5)
+            if result["current_temp"] < boost_to:
+                command = True
+                preheating = True
+                when = rota["start"].astimezone(self._local_tz()).strftime("%H:%M")
+                if flow_entity:
+                    fmax = zone.get("flow_max_eff") or zone["flow_max"]
+                    gentle = float((zone.get("recovery") or {}).get("flow_cap") or fmax)
+                    want = min(fmax, max(setpoint or zone["flow_min"], min(fmax, gentle)))
+                    prev = state.get("flow_setpoint")
+                    if prev is not None:
+                        want = min(want, prev + zone["flow_max_step"])
+                    setpoint = max(zone["flow_min"], min(fmax, want))
+                    flow_reason = (f"Rota Watch pre-heat before the {when} block: warming the house to "
+                                   f"{boost_to:.1f}°C at {setpoint:.0f}°C flow")
+                else:
+                    flow_reason = f"Rota Watch pre-heat before the {when} block: warming to {boost_to:.1f}°C"
+        # Power cut, or a known rota block: the battery is all there is. Hot
+        # water waits; space heating only runs if the house is getting
+        # dangerously cold, then at the gentlest flow until it's back above
+        # the stop temperature. A rota block always ends after
+        # rota_block_hours (or when the grid comes back), whatever the
+        # grid sensor says.
         try:
             off_grid = bool(self.grid_connection_off())
         except Exception:  # noqa: BLE001 — unknown grid state is treated as on-grid
             off_grid = False
-        if off_grid:
+        power_save = off_grid or rota["idle"]
+        cut = "Power cut" if off_grid else "Rota block"
+        if power_save:
+            preheating = False
             if zone.get("dhw"):
                 command = False
-                flow_reason = "Power cut — hot water suspended to save the battery"
+                flow_reason = f"{cut}: hot water suspended to save the battery"
             elif result.get("current_temp") is not None:
                 t = result["current_temp"]
                 em = state.get("emergency", False)
@@ -7245,11 +7521,11 @@ class GridLock(hass.Hass):
                     command, em = True, True
                     if flow_entity:
                         setpoint = zone["emergency_flow"]
-                    flow_reason = (f"Power cut — house at {t:.1f}°C, emergency heat at "
+                    flow_reason = (f"{cut}: house at {t:.1f}°C, emergency heat at "
                                    f"{zone['emergency_flow']:.0f}°C flow until {zone['emergency_stop_temp']:.0f}°C")
                 else:
                     command, em = False, False
-                    flow_reason = "Power cut — heating held off to save the battery"
+                    flow_reason = f"{cut}: heating held off to save the battery"
                 state["emergency"] = em
         else:
             state["emergency"] = False
@@ -7258,7 +7534,7 @@ class GridLock(hass.Hass):
         # its own room sensor says the room's warm, say. Only the pump is
         # running then, for nothing: stand down for an hour.
         held_off = False
-        if flow_entity and not zone.get("dhw") and not off_grid:
+        if flow_entity and not zone.get("dhw") and not power_save:
             hp = self._hp_live(zone)
             t1, t1s = hp.get("flow_temp"), hp.get("flow_setpoint_live")
             delta = (self.get_float_state(zone["start_delta_entity"], 5.0)
@@ -7293,7 +7569,7 @@ class GridLock(hass.Hass):
                 result["control"]["held_off"] = "unit"
         # Anti short-cycling: hold the last command for its minimum time,
         # unless the safety floor is hit or the grid is down.
-        if not off_grid and not no_reading and not held_off and state["last_commanded"] is not None \
+        if not power_save and not no_reading and not held_off and state["last_commanded"] is not None \
                 and command != state["last_commanded"]:
             try:
                 since_min = (now - self._iso(state["switched_at"])).total_seconds() / 60.0
@@ -7308,6 +7584,10 @@ class GridLock(hass.Hass):
                 elif not state["last_commanded"] and since_min < zone["min_off_minutes"]:
                     command = False
         result["control"]["off_grid"] = "yes" if off_grid else "no"
+        result["control"]["rota"] = rota["phase"] if rota["reason"] else "off"
+        if not hasattr(self, "_rota_preheating"):
+            self._rota_preheating = {}
+        self._rota_preheating[name] = bool(preheating and command)
         state["off_since"] = None if command else (state["off_since"] or now)
         result["control"]["commanded"] = command
         result["control"]["status"] = "heating" if command else "off"
@@ -7355,8 +7635,10 @@ class GridLock(hass.Hass):
         self.call_service(service, target={"entity_id": entity})
         # decide_heating_command only ever forces ON, never OFF -- so "off"
         # can only mean the plan itself wanted off, no override needed.
-        if off_grid:
-            reason = flow_reason or "Power cut"
+        if power_save:
+            reason = flow_reason or cut
+        elif preheating:
+            reason = flow_reason or "Rota Watch pre-heat"
         elif no_reading:
             reason = (flow_reason or "No usable room temperature reading") + (
                 " — heating on" if command else " — not enough demand, heating off")
@@ -8081,7 +8363,7 @@ class GridLock(hass.Hass):
                 elif self._prev_load_mgmt_state:
                     self.log("Load Management cleared: full charge rate available again")
             self._prev_load_mgmt_state = load_mgmt_state
-            if load_mgmt_state == "throttle":
+            if core_rota.winning_override(fuse_throttle=load_mgmt_state == "throttle") == "fuse":
                 if safe_charge_kw > 0.05:
                     # Deliberately no live numbers in this reason string —
                     # _log_decision() only dedupes on an EXACT state+reason
@@ -8159,6 +8441,10 @@ class GridLock(hass.Hass):
         self.publish_grid_connection_status()
         self._publish_thermal_forecast(now)
         try:
+            self._rota_tick(now)
+        except Exception as exc:  # noqa: BLE001 - the status sensor never takes the battery plan down
+            self.log(f"Rota Watch: status update failed: {exc!r}", level="WARNING")
+        try:
             self._plan_flex_loads(now)
         except Exception as exc:  # noqa: BLE001 - never take the battery plan down with it
             self.log(f"Flex loads: planning failed: {exc!r}", level="WARNING")
@@ -8190,6 +8476,8 @@ class GridLock(hass.Hass):
         self._manage_ev_charge_assist()
         session = self.active_saving_session(now)
         storm = self.storm_active()
+        rota_st = self._rota_state(now)
+        rota = rota_st["reason"]
         axle_event = core_axle.event_at(getattr(self, "_axle_events", []), now)
         off_grid = self.grid_connection_off()
 
@@ -8254,8 +8542,20 @@ class GridLock(hass.Hass):
         # preceding entry and these two calls kept alternating. off_grid
         # excluded: off-grid+storm always holds regardless of reserve (see
         # below), so there's nothing to announce standing down from.
+        # Rota Watch: charge to full at any price and hold, never standing
+        # down on "one block is covered" -- the grid comes back between
+        # blocks, so it keeps the battery full for the next one.
+        rota_dec = None
+        if rota:
+            rota_dec = core_rota.rota_decision(
+                soc0, target_soc=self.rota_target_soc, discharge_kw=self.discharge_kw,
+                charge_kw=self.charge_kw, ev_concurrent_charge_kw=self.ev_concurrent_charge_kw,
+                ev_active=ev_active, grid_confirmed_on=rota_st["grid_known"] and not off_grid,
+                in_block=rota_st["phase"] == "block")
+        winner = core_rota.winning_override(off_grid=bool(off_grid), rota=bool(rota), storm=bool(storm))
+
         reserve_sufficient_now = (bool(storm_decision) and not storm_decision["override"]
-                                  and not off_grid)
+                                  and winner == "storm")
         if reserve_sufficient_now and not self._prev_storm_reserve_sufficient:
             self._log_decision(
                 "Storm Watch — Reserve Sufficient",
@@ -8264,16 +8564,20 @@ class GridLock(hass.Hass):
                 "holding/charging")
         self._prev_storm_reserve_sufficient = reserve_sufficient_now
 
-        if off_grid and storm:
+        if winner == "off_grid_hold" and rota:
+            live_label = core_rota.LABEL_OFF_GRID
+        elif winner == "off_grid_hold":
             # Always the plain holding label here regardless of what
             # storm_decision says — off-grid means there's genuinely no
             # grid to export TO at all, which "reserve is already
             # sufficient" doesn't change, so the apply() logic below never
             # honours storm_decision's override flag in this combination.
             live_label = "Storm Watch — Holding (Off-Grid)"
-        elif off_grid:
+        elif winner == "off_grid":
             live_label = "Off-Grid — Self Consumption"
-        elif storm:
+        elif winner == "rota":
+            live_label = rota_dec["state"]
+        elif winner == "storm":
             live_label = storm_decision["state"]
         elif axle_event:
             live_label = "Axle Event — Exporting" if axle_event[2] == "export" else "Axle Event — Charging"
@@ -8308,7 +8612,14 @@ class GridLock(hass.Hass):
         #     so reuse it rather than a separate generic command — but
         #     never its CHARGING branch, which specifically requires
         #     drawing from the grid, impossible while actually islanded. ---
-        if off_grid and storm:
+        if winner == "off_grid_hold" and rota:
+            # Off-grid during Rota Watch (normally: our block is off). The
+            # battery runs the house; nothing can be charged or exported.
+            self.apply(self.mode_eco, self.discharge_kw, 0.0, core_rota.LABEL_OFF_GRID,
+                       f"Off-grid ({off_grid}) during Rota Watch ({rota}): the battery runs the house, "
+                       "no exports", plan_html)
+            return
+        if winner == "off_grid_hold":
             self.apply(self.mode_eco, storm_decision["disch_kw"], storm_decision["charge_kw"],
                        "Storm Watch — Holding (Off-Grid)",
                        f"Off-grid ({off_grid}) during a storm alert ({storm}): holding "
@@ -8320,7 +8631,7 @@ class GridLock(hass.Hass):
         #     no grid exists to trade against, so there's nothing to plan
         #     for beyond running the inverter's own self-consumption logic
         #     on whatever PV/battery is actually available. ---
-        if off_grid:
+        if winner == "off_grid":
             self.apply(self.mode_eco, self.discharge_kw, self.charge_kw,
                        "Off-Grid — Self Consumption",
                        f"Grid connection status: {off_grid} — no grid to trade "
@@ -8335,7 +8646,21 @@ class GridLock(hass.Hass):
         #     action below runs exactly as if there were no storm at all —
         #     Storm Watch still shows Active, it just isn't overriding
         #     anything right now. ---
-        if storm:
+        # --- Rota Watch: ahead of Storm Watch (it never stands down). ---
+        if winner == "rota":
+            if rota_dec["charging"]:
+                self.apply(self.mode_charge, rota_dec["disch_kw"], rota_dec["charge_kw"],
+                           rota_dec["state"],
+                           f"Rota Watch ({rota}): charging toward {self.rota_target_soc:.0f}% at any price "
+                           f"({cur['imp'] * 100:.1f}p)", plan_html)
+            else:
+                self.apply(self.mode_eco, rota_dec["disch_kw"], rota_dec["charge_kw"], rota_dec["state"],
+                           f"Rota Watch ({rota}): battery full, exports suspended"
+                           + (", grid covers the house until the block" if rota_dec["disch_kw"] == 0 else ""),
+                           plan_html)
+            return
+
+        if winner == "storm":
             if storm_decision["charging"]:
                 self.apply(self.mode_charge, storm_decision["disch_kw"], storm_decision["charge_kw"],
                            "Storm Watch — Charging",
@@ -8528,4 +8853,5 @@ class GridLock(hass.Hass):
                                    "cheap_rate_threshold": self.cheap_rate,
                                    "thermal_derate": derate,
                                    "storm_watch_entities": [e for e, _ in self.storm_sources if e] or None,
+                                   "rota_watch_entities": [e for e, _ in self.rota_sources if e] or None,
                                    "ssen_postcode": self.ssen_postcode or None})

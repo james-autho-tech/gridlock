@@ -537,6 +537,7 @@ def build_status():
     decision_log = get("sensor.gridlock_decision_log") or {}
     solar = get("sensor.gridlock_solar_forecast") or {}
     storm = get("sensor.gridlock_storm_status") or {}
+    rota = get("sensor.gridlock_rota_status") or {}
     grid_conn = get("sensor.gridlock_grid_connection")
     load_mgmt_raw = get("sensor.gridlock_load_management")
     carbon = get("sensor.gridlock_carbon_intensity") or {}
@@ -697,6 +698,9 @@ def build_status():
         } if load_mgmt_raw else None),
         "storm_state": storm.get("state", "Clear"),
         "storm_reason": storm.get("attributes", {}).get("reason") or "No active alerts",
+        "rota_state": rota.get("state", "Clear"),
+        "rota_reason": rota.get("attributes", {}).get("reason") or "No rota power cut warnings",
+        "rota": rota.get("attributes", {}) or {},
         # None (not "On Grid") when the sensor was never discovered at
         # all — that's how the header pill knows to hide itself rather
         # than claim "On Grid" for an install with no way to actually know.
@@ -806,6 +810,7 @@ def _base_entities(status_attrs):
             "Battery SoH": status_attrs.get("battery_soh_entity"),
             "Discharge cutoff (hardware)": status_attrs.get("discharge_cutoff_entity"),
             "Storm Watch": ", ".join(status_attrs.get("storm_watch_entities") or []) or None,
+            "Rota Watch": ", ".join(status_attrs.get("rota_watch_entities") or []) or None,
             "SSEN postcode": status_attrs.get("ssen_postcode"),
     }
 
@@ -1249,7 +1254,7 @@ function selectTab(tab) {
 }
 document.querySelectorAll('.gl-nav-btn').forEach(b => b.addEventListener('click', () => selectTab(b.dataset.tab)));
 function dotColor(state) {
-  if (state.includes('Storm')) return 'var(--red)';
+  if (state.includes('Storm') || state.includes('Rota')) return 'var(--red)';
   if (state.includes('Bypass')) return 'var(--amber)';
   if (state.includes('Charg')) return 'var(--green)';
   if (state.includes('Export') || state.includes('Session')) return 'var(--cyan)';
@@ -1277,6 +1282,28 @@ function isEvBypass(state) {
 function isAxle(state) {
   return String(state || '').includes('Axle');
 }
+function renderRota(d) {
+  const r = d.rota || {};
+  const active = d.rota_state === 'Active';
+  const tile = (lbl, val, sub, color) => `<div class="gl-tile"><div class="lbl">${lbl}</div><div class="val" style="font-size:16px${color ? ';color:' + color : ''}">${esc(val)}</div>${sub ? `<div style="color:var(--dim);font-size:12px;margin-top:4px">${esc(sub)}</div>` : ''}</div>`;
+  const next = r.next_block_text ? `${r.next_block_text} to ${r.block_end_text}` : 'Not set';
+  const mins = Number(r.minutes_to_block);
+  const nextSub = r.next_block_text && mins > 0 ? `in ${mins >= 90 ? (mins / 60).toFixed(1) + ' h' : Math.round(mins) + ' min'}` : r.next_block_text ? 'in progress' : '';
+  const hrs = r.battery_hours === null || r.battery_hours === undefined ? '-' : `~${Math.round(Number(r.battery_hours))} h`;
+  const blocks = r.blocks_covered === null || r.blocks_covered === undefined ? '' : `${Number(r.blocks_covered).toFixed(1)} blocks of ${r.block_hours} h`;
+  return `<div class="gl-grid">
+    <div class="gl-tile" style="grid-column:1/-1">
+      <div class="lbl">Status</div>
+      <div class="val" style="font-size:18px;color:${active ? 'var(--red)' : 'var(--green)'}">${esc(d.rota_state)}</div>
+      <div style="color:var(--dim);font-size:12px;margin-top:4px">${esc(active ? (r.summary || d.rota_reason) : d.rota_reason)}</div>
+      ${active ? `<div style="color:var(--dim);font-size:12px;margin-top:2px">${esc(d.rota_reason)}</div>` : ''}
+    </div>
+    ${tile('Next block', next, nextSub)}
+    ${tile('Battery covers', hrs, blocks, r.covers_block === 'yes' ? 'var(--green)' : active ? 'var(--amber)' : '')}
+    ${tile('Target', r.target_soc === undefined ? '-' : `${Math.round(Number(r.target_soc))}%`, r.battery_soc === undefined ? '' : `now ${Math.round(Number(r.battery_soc))}%`)}
+    ${tile('Pre-heat', r.preheat_state || (r.preheat_enabled === 'off' ? 'off' : '-'), r.preheat_enabled === 'off' ? 'switched off (rota_preheat)' : '')}
+  </div>`;
+}
 function isStormHold(state) {
   return String(state || '').includes('Storm');
 }
@@ -1290,6 +1317,7 @@ function actionPill(action) {
   if (isEvBypass(a)) return `<span class="gl-pill gl-pill-bypass-planned">⚡ EV/PV BYPASS</span>`;
   if (isPlannedBypass(a)) return `<span class="gl-pill gl-pill-bypass-planned">BYPASS</span>`;
   if (isStormHold(a)) return `<span class="gl-pill gl-pill-storm">🔴 STORM_HOLD</span>`;
+  if (a.includes('Rota')) return `<span class="gl-pill gl-pill-storm">🔴 ROTA WATCH</span>`;
   if (a.includes('CHARGE') || a.includes('Charg')) return `<span class="gl-pill gl-pill-charge">🟢 CHARGE</span>`;
   if (a.includes('EXPORT') || a.includes('Export') || a.includes('Session')) return `<span class="gl-pill gl-pill-export">🔵 EXPORT</span>`;
   return `<span class="gl-pill gl-pill-eco">🟡 ${esc(a || 'ECO')}</span>`;
@@ -1307,6 +1335,7 @@ function actionLegendHtml() {
     ['Axle Event Export', 'An Axle grid event: the battery exports at full rate for the event payment. GridLock charges it beforehand on cheap rates.'],
     ['Forced Bypass', 'Grid had to cover load directly because the battery was already at its floor SoC with no solar to help — a genuine shortfall, not a planning choice.'],
     ['Storm Watch — Holding', 'A weather alert is active — Storm Watch overrides the normal plan entirely, charging to its target SoC and holding regardless of price.'],
+    ['Rota Watch - Holding', 'UK rolling power cuts are announced: the battery is charged to full at any price and kept full between blocks, with no exports.'],
   ];
   return `<table class="gl-legend-table">${rows.map(([action, desc]) =>
     `<tr><td>${actionPill(action)}</td><td>${esc(desc)}</td></tr>`).join('')}</table>`;
@@ -1819,7 +1848,7 @@ function renderHotWaterHero(d) {
       ? `<div class="gl-tile"><div class="lbl">Run</div><div class="val" style="font-size:16px">Skipped</div><div class="sub">tank already covers the usage expected before the next chance</div></div>`
       : status === 'not_needed'
         ? `<div class="gl-tile"><div class="lbl">Run</div><div class="val" style="font-size:16px">Not needed</div><div class="sub">tank ${n1(z.current_temp, 0, '°C')} — within 2°C or so of the setpoint, nothing to top up (below ${startPoint} it will). Once it drops, the cheapest window as of now would be ${windowText}${Number(w.deadline_hours) < 48 ? `; forced within ${n1(w.deadline_hours, 1, ' h')} regardless` : ''}</div></div>`
-        : `<div class="gl-tile"><div class="lbl">Next run</div><div class="val num" style="font-size:18px">${t(w.window_start)}–${t(w.window_end)} <span style="font-size:11px;color:var(--dim)">${day(w.window_start)}</span></div><div class="sub">${w.reason === 'legionella' ? `Weekly legionella cycle is due (heat to ${n1((w.legionella || {}).temp, 0, '°C')}, hold ${n1((w.legionella || {}).hold_minutes, 0)} min).` : w.reason === 'ready_by' && w.ready_target ? `Needs ${n1(w.ready_target.temp, 0, '°C')} by ${w.ready_target.label || t(w.ready_target.by)} and would be ~${n1(w.ready_target.predicted, 0, '°C')} by then, so it heats to ${n1(w.daily_target, 0, '°C')}.` : w.reason === 'low' ? 'Tank is low, so a top-up is due.' : w.reason === 'guarantee' ? 'Daily run guarantee is up.' : `Tank is below ${startPoint}, so a top-up is due.`} Cheapest slot ${Number(w.deadline_hours) < 48 ? `before the deadline (${n1(w.deadline_hours, 1, ' h')} from now${w.ready_by ? `, the ${t(w.ready_by)} usage` : ''})` : 'in the next 24 h'}: ${n1(w.window_price, 1, 'p')} electricity at COP ${n1(w.window_cop, 2)} = <b>${n1(w.window_score, 1, 'p')}</b> per kWh of hot water. Right now it would be ${n1(w.price_now, 1, 'p')} at COP ${n1(w.cop_now, 2)} = ${n1((Number(w.price_now) / Math.max(Number(w.cop_now) || 1, 0.1)), 1, 'p')}.</div></div>`;
+        : `<div class="gl-tile"><div class="lbl">Next run</div><div class="val num" style="font-size:18px">${t(w.window_start)} to ${t(w.window_end)} <span style="font-size:11px;color:var(--dim)">${day(w.window_start)}</span></div><div class="sub">${w.reason === 'rota_preheat' ? `Rota Watch pre-heat: heating to ${n1(w.daily_target, 0, '°C')} before the rota block starts.` : w.reason === 'legionella' ? `Weekly legionella cycle is due (heat to ${n1((w.legionella || {}).temp, 0, '°C')}, hold ${n1((w.legionella || {}).hold_minutes, 0)} min).` : w.reason === 'ready_by' && w.ready_target ? `Needs ${n1(w.ready_target.temp, 0, '°C')} by ${w.ready_target.label || t(w.ready_target.by)} and would be ~${n1(w.ready_target.predicted, 0, '°C')} by then, so it heats to ${n1(w.daily_target, 0, '°C')}.` : w.reason === 'low' ? 'Tank is low, so a top-up is due.' : w.reason === 'guarantee' ? 'Daily run guarantee is up.' : `Tank is below ${startPoint}, so a top-up is due.`} Cheapest slot ${Number(w.deadline_hours) < 48 ? `before the deadline (${n1(w.deadline_hours, 1, ' h')} from now${w.ready_by ? `, the ${t(w.ready_by)} usage` : ''})` : 'in the next 24 h'}: ${n1(w.window_price, 1, 'p')} electricity at COP ${n1(w.window_cop, 2)} = <b>${n1(w.window_score, 1, 'p')}</b> per kWh of hot water. Right now it would be ${n1(w.price_now, 1, 'p')} at COP ${n1(w.cop_now, 2)} = ${n1((Number(w.price_now) / Math.max(Number(w.cop_now) || 1, 0.1)), 1, 'p')}.</div></div>`;
   const days = Math.round(Number(w.usage_days_learned) || 0);
   const lgx = w.legionella || {};
   const lgTile = lgx.enabled ? (() => {
@@ -2162,6 +2191,7 @@ function renderHeaderRight(d) {
     : `<span style="color:var(--dim)">No weather entity found</span>`;
   const solarBand = Number(d.solar_today_kwh) >= 20 ? 'High' : Number(d.solar_today_kwh) >= 8 ? 'Medium' : 'Low';
   const stormActive = d.storm_state === 'Active';
+  const rotaActive = d.rota_state === 'Active';
   const offGrid = d.grid_state === 'Off Grid';
   const gridPill = d.grid_state
     ? `<span class="gl-storm-pill ${offGrid ? 'active' : 'clear'}" title="${esc(d.grid_reason)}">${offGrid ? '🔌 OFF GRID' : '🟢 On Grid'}</span>`
@@ -2171,6 +2201,7 @@ function renderHeaderRight(d) {
     <div class="gl-weather">${weatherHtml}</div>
     <span class="gl-solar-pill" style="color:var(--amber)">☀️ Solar: ${Number(d.solar_today_kwh).toFixed(1)} kWh (${solarBand})</span>
     <span class="gl-storm-pill ${stormActive ? 'active' : 'clear'}" title="${esc(d.storm_reason)}">${stormActive ? '🌩️ Storm Watch: Active' : '🟢 Storm Watch: Clear'}</span>
+    <span class="gl-storm-pill ${rotaActive ? 'active' : 'clear'}" title="${esc(rotaActive ? (d.rota.summary || d.rota_reason) : d.rota_reason)}">${rotaActive ? '🗼 Rota Watch: Active' : '🟢 Rota Watch: Clear'}</span>
     ${gridPill}
   `;
 }
@@ -2703,7 +2734,7 @@ function renderNotify(n) {
     <div style="display:grid;gap:14px;margin-top:12px;max-width:560px">
       <label class="gl-sub">Send to<br><select id="nt-service" style="${inp};width:100%">${opts.map((s) => `<option value="${esc(s)}"${s === n.service ? ' selected' : ''}>${esc(label(s))}</option>`).join('')}</select>
         ${notifyServices === null ? '<span style="color:var(--dim)">loading phones...</span>' : ''}</label>
-      <label class="gl-sub"><input type="checkbox" id="nt-alerts"${n.alerts ? ' checked' : ''}> Important alerts: Storm Watch, power cuts, going off-grid, Axle and saving sessions, a load that won't run, heating commands overridden</label>
+      <label class="gl-sub"><input type="checkbox" id="nt-alerts"${n.alerts ? ' checked' : ''}> Important alerts: Storm Watch, Rota Watch, power cuts, going off-grid, Axle and saving sessions, a load that won't run, heating commands overridden</label>
       <label class="gl-sub"><input type="checkbox" id="nt-summary"${n.summary ? ' checked' : ''}> Evening summary at <input id="nt-time" type="time" value="${esc(n.summary_time)}" style="${inp}">: today's cost, saving, solar and heat pump COP, and tonight's battery, hot water and heating plan</label>
       <div class="gl-sub">Thermostat warm-up messages go here too, unless GridWarm has its own phone set.</div>
       <div style="display:flex;gap:8px"><button class="gl-btn-sm" onclick="saveNotify()">Save</button><button class="gl-btn-sm" onclick="testNotify()">Send a test</button></div>
@@ -3223,7 +3254,7 @@ const ENTITY_CATEGORIES = [
   { name: 'Inverter', icon: '🧠', labels: ['Inverter temp', 'PV power', 'PV energy today'] },
   { name: 'Grid', icon: '⚡', labels: ['Grid power', 'Import rate', 'Export rate', 'Daily import cost', 'Daily export value', 'Daily standing charge'] },
   { name: 'EV', icon: '🚗', labels: ['EV charging', 'EV power'], prefix: 'Vehicle: ' },
-  { name: 'Weather & Alerts', icon: '🌩️', labels: ['Storm Watch', 'SSEN postcode'] },
+  { name: 'Weather & Alerts', icon: '🌩️', labels: ['Storm Watch', 'Rota Watch', 'SSEN postcode'] },
   { name: 'Tariff & Home', icon: '🏠', labels: ['Supplier', 'IOG dispatch', 'Saving sessions', 'EDF Power Perks events', 'EDF Power Perks registered', 'EDF Flextras registered', 'EDF Sunday Saver', 'Load power'] },
 ];
 function renderEntityCards(entities, weather) {
@@ -4327,6 +4358,11 @@ async function refresh() {
             <div style="color:var(--dim);font-size:12px;margin-top:4px">${esc(d.storm_reason)}</div>
           </div>
         </div>
+      </div>
+      <div class="gl-wrap">
+        <div class="gl-h">Rota Watch</div>
+        <div class="gl-sub">UK rolling power cuts${d.rota.block ? ` (our block: ${esc(d.rota.block)})` : ''}. When they're announced the battery is charged to full at any price and kept full between blocks. With the next block's start set in <code>input_datetime.gridlock_rota_next_block</code>, hot water and the house are pre-heated before it and the heat pump idles during it.</div>
+        ${renderRota(d)}
       </div>
       <div class="gl-wrap">
         <div class="gl-h">SSEN Power Track</div>

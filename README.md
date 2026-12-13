@@ -80,6 +80,8 @@ entities discovery gets wrong for it directly in that block's own
 - `sensor.gridlock_decision_log` (entries — timestamped state changes)
 - `sensor.gridlock_solar_forecast` (forecast_data, today_kwh, tomorrow_kwh)
 - `sensor.gridlock_storm_status` (reason)
+- `sensor.gridlock_rota_status` (Rota Watch: reason, next block, battery hours,
+  blocks covered, pre-heat state)
 - `sensor.gridlock_savings` (today, week, month, all_time — £ actually
   saved vs a self-consumption-only baseline; daily_cost_history —
   last 28 days' real spend; plan_accuracy — most recent day's morning

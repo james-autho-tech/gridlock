@@ -353,6 +353,23 @@ gridlock:
   # weather alert, or the manual override).
   storm_fallback_hours: 10
 
+  # --- Rota Watch (UK rolling power cuts, see DOCS.md) ---
+  # On while either readiness sensor reads "fail" ("warn" does nothing), or
+  # input_boolean.gridlock_rota_watch is on. Charges to 100% at any price,
+  # holds with no exports and tops back up between blocks. With
+  # input_datetime.gridlock_rota_next_block set, pre-heats hot water and the
+  # house before the block and idles the heat pump during it.
+  # rota_watch_entity:
+  #   - entity: sensor.readiness_uk_power
+  #     states: ["fail"]
+  #   - entity: sensor.readiness_national_grid
+  #     states: ["fail"]
+  # rota_block: G                 # fallback if input_text.readiness_rota_block is missing
+  # rota_block_hours: 3.5
+  # rota_target_soc: 100
+  # rota_preheat: true
+  # rota_preheat_boost_c: 0.5
+
   # --- Main fuse load management ---
   # Defaults ON at 100A (standard UK single-phase domestic supply) —
   # override the figure if yours is different, or set to false to

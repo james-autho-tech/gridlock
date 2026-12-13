@@ -839,6 +839,128 @@ on the phone. Every alert also goes to the HA logbook as "GridLock Cold Watch".
 Cold Watch sends to the phone even with the dashboard's alerts switch off; with no phone set it uses HA's
 persistent notifications. Server shutdown in a power cut isn't part of it.
 
+## Rota Watch: UK rolling power cuts
+
+In a national electricity shortage the UK can order rolling power cuts
+("rota disconnections"). Every home is in a lettered block (A to U, printed
+on the electricity bill) and blocks are cut in turns, usually about 3 hours
+at a time. Rota Watch gets the house ready for that. It is a sibling of
+Storm Watch with one key difference: the grid comes back between blocks, so
+Rota Watch never stands down because the battery "already covers one block".
+It tops the battery back up to full every time the grid is on, so it is full
+before every block.
+
+### What turns it on
+
+- `sensor.readiness_uk_power` reading `fail` (rolling or rota power cuts
+  announced in the news), or
+- `sensor.readiness_national_grid` reading `fail` (an Elexon demand control
+  warning, the step before rota cuts), or
+- the manual switch `input_boolean.gridlock_rota_watch` (created by the
+  add-on's HA package).
+
+A `warn` (gas deficit, tight supply or margin warnings) does nothing: it is
+only a supply warning. The trigger entities are configurable with
+`rota_watch_entity` (one entity, a list, or `{entity, states}` items; the
+trigger state defaults to `fail`). A missing entity is a warning in the log
+at start-up and is skipped, never a crash. The block letter comes from
+`input_text.readiness_rota_block`, else the `rota_block` attribute of the
+trigger sensor, else `rota_block` in apps.yaml.
+
+### What the battery does
+
+While Rota Watch is active and the grid is on, it charges toward
+`rota_target_soc` (100%) **at any price**, then holds with **no exports**.
+Once full, and while the grid status sensor confirms the grid is on and no
+block is under way, the battery also stops discharging, so the grid runs the
+house and the battery stays at 100% instead of cycling between 99 and 100%.
+Inside a known block, or whenever the grid status is unknown, discharging is
+always allowed (a zero discharge limit on an islanded inverter would leave
+the house without power). When the inverter reports off-grid during Rota
+Watch (normally: our block is off), the battery simply runs the house:
+"Rota Watch - Holding (Off-Grid)".
+
+The reserve is sized to one block: the forecast load over `rota_block_hours`
+(default 3.5) plus the usual `reserve_margin_pct` margin. It is reported as
+"blocks covered" but never used to stand down.
+
+### Block times (optional)
+
+Type the next start time of our block from the published schedule into
+`input_datetime.gridlock_rota_next_block` (date and time). While it is in
+the future GridLock counts down to it, aims to be full by then, and
+pre-heats before it. A block is treated as running from that start for
+`rota_block_hours`; once it has ended the time is ignored until a new one is
+typed in. Without a block time Rota Watch only keeps the battery full.
+
+### Pre-heating before a block (`rota_preheat`, default on)
+
+Only while Rota Watch is active and a block start is known. In the 60 to
+90 minutes before the block (the tank's own estimated heat-up time from
+GridLock's hot water sums, plus 30 minutes for the house, kept within that
+range):
+
+- **Hot water**: a top-up run to its normal target (the night target, 48 C
+  on this house), booked to end when the block starts. The tank setpoint is
+  lifted just past the unit's start point if needed, as for the night fill,
+  and put back after. It stops when the tank gets there or when the block
+  starts, whichever is first.
+- **House**: a small boost, `rota_preheat_boost_c` (default 0.5 C) above
+  the current target, at no more than the gentle-recovery flow cap (32 C)
+  and never above the zone's `flow_max` (38 C) or a warm-up's cap, rate
+  limited as usual. It stops when the house reaches the boost or when the
+  block starts. With no room reading there is no boost.
+
+Everything else still applies: READ-ONLY mode and the zone pause switches
+block it, the minimum on and off times hold, nothing is written to the unit
+but its normal switches and setpoints (never an installer parameter), and
+the master bedroom is not part of any cold or freeze check.
+
+Set `rota_preheat: false` to switch pre-heating off; Rota Watch then never
+changes the heating, and the block itself idles the heat pump only if the
+inverter actually reports off-grid (the normal power cut behaviour).
+
+### During the block (and any power cut)
+
+The heat pump idles so the battery runs only the essentials: hot water
+waits, and space heating runs only if the house falls to `emergency_temp`
+(10 C), then at `emergency_flow` (25 C) until it is back to
+`emergency_stop_temp` (12 C). The unit's own frost protection is untouched.
+Flexible loads wait as in a power cut. Normal heating resumes when the block
+ends: as soon as the grid comes back after going off, 15 minutes in if the
+grid never went off at all, or after `rota_block_hours` whatever the grid
+sensor says (so an unavailable sensor can't keep the heating idle).
+
+### Status and notifications
+
+`sensor.gridlock_rota_status` reads `Active` or `Clear`, with `reason`,
+`summary` (for example "Block G off 17:00 to 20:30, battery full, covers
+~10 h"), `block`, `next_block` / `next_block_text` / `block_end_text`,
+`minutes_to_block`, `phase` (none, waiting, preheat, block, after),
+`target_soc`, `battery_soc`, `battery_hours`, `usable_reserve_kwh`,
+`block_kwh`, `blocks_covered`, `covers_block`, `preheat_enabled` and
+`preheat_state` (no block time, waiting, heating, done, idling for block,
+off). The dashboard shows it in the header next to Storm Watch and on the
+Weather and alerts panel.
+
+Phone notifications (the "Important alerts" setting): when Rota Watch starts
+and stops, with battery hours and blocks covered; when pre-heating starts;
+and 30 minutes before a known block.
+
+### Config (`apps.yaml`)
+
+| Option | Default | |
+|---|---|---|
+| `rota_watch_entity` | the two readiness sensors, state `fail` | what turns it on |
+| `rota_watch_manual_entity` | `input_boolean.gridlock_rota_watch` | manual switch |
+| `rota_next_block_entity` | `input_datetime.gridlock_rota_next_block` | next block start |
+| `rota_block_letter_entity` | `input_text.readiness_rota_block` | our block letter |
+| `rota_block` | none | block letter fallback |
+| `rota_block_hours` | 3.5 | length of one block |
+| `rota_target_soc` | 100 | battery target |
+| `rota_preheat` | true | pre-heat before a known block |
+| `rota_preheat_boost_c` | 0.5 | house boost above its target |
+
 ## Octoplus sessions (Saving/Power Down + Power Up/Free Electricity)
 
 **Saving Sessions (aka Power Down)** — GridLock auto-joins every
@@ -919,12 +1041,14 @@ takes over completely or leaves the decision to the level below it:
 
 | Priority | Mechanism | Overrides mode entirely? |
 |---|---|---|
-| 1 (highest) | **Off-grid**, confirmed by the inverter's own grid-connection sensor | Yes — no grid exists to trade against, so price/mode stop mattering: self-consumption only, never charging or exporting. If Storm Watch is *also* active, its own "Holding" label and reasoning are kept (more informative — it usually explains *why* you're off-grid), but the outcome is identical: hold only. |
-| 2 | **Storm Watch**, while active *and* the battery doesn't already have enough banked for the estimated outage | Yes — charges to target and holds, no exports, regardless of price or mode. Stands down (falls through to normal planning) once the reserve genuinely covers the estimated outage. |
-| 3 | **Saving Session** (a joined Octopus event) | Only when the reward is actually worth it — forces export regardless of mode if the session's points-to-£ value beats the export degradation cost; otherwise falls through to the normal plan (see "Octoplus sessions" above). |
-| 4 | **EV Protection**, while your EV is charging concurrently | Partially — blocks battery discharge to the house (so it doesn't fight the EV for the shared circuit) and switches to "Command Charging (PV First)" so any solar still reaches the house; doesn't touch export decisions elsewhere in the plan. |
-| 5 | **On-peak reserve** | Not an override as such — a standing constraint the mode-driven plan always has to satisfy: enough SoC must survive to reach the next cheap slot without hitting the floor, crediting any solar surplus expected before then. |
-| 6 (baseline) | **Mode-driven plan** (the table above) | This is what runs when nothing above is active — CHARGE in cheap slots, self-consume on-peak (always, per the standing rule), export when the mode's own degradation maths says it's worth it. |
+| 0 (highest) | **Main fuse load management** | Yes, while other loads leave too little headroom: the charge rate is throttled (or paused) to stay under the main fuse, whatever else is active. |
+| 1 | **Off-grid**, confirmed by the inverter's own grid-connection sensor | Yes: no grid to trade against, so price and mode stop mattering: self-consumption only, never charging or exporting. During Rota Watch it shows "Rota Watch - Holding (Off-Grid)", during Storm Watch "Storm Watch - Holding (Off-Grid)"; the outcome is the same. |
+| 2 | **Rota Watch** (UK rolling power cuts announced, or its manual switch) | Yes: charges to 100% at any price and holds, no exports, and keeps topping up between blocks. Never stands down while active. See "Rota Watch" above. |
+| 3 | **Storm Watch**, while active *and* the battery doesn't already have enough banked for the estimated outage | Yes: charges to target and holds, no exports, regardless of price or mode. Stands down (falls through to normal planning) once the reserve genuinely covers the estimated outage. |
+| 4 | **Saving Session** (a joined Octopus event) | Only when the reward is actually worth it: forces export regardless of mode if the session's points-to-£ value beats the export degradation cost; otherwise falls through to the normal plan (see "Octoplus sessions" above). |
+| 5 | **EV Protection**, while your EV is charging concurrently | Partially: blocks battery discharge to the house (so it doesn't fight the EV for the shared circuit) and switches to "Command Charging (PV First)" so any solar still reaches the house; doesn't touch export decisions elsewhere in the plan. |
+| 6 | **On-peak reserve** | Not an override as such: a standing constraint the mode-driven plan always has to satisfy: enough SoC must survive to reach the next cheap slot without hitting the floor, crediting any solar surplus expected before then. |
+| 7 (baseline) | **Mode-driven plan** (the table above) | This is what runs when nothing above is active: CHARGE in cheap slots, self-consume on-peak (always, per the standing rule), export when the mode's own degradation maths says it's worth it. |
 
 ## Other config knobs worth knowing about (`apps.yaml`)
 
@@ -956,7 +1080,9 @@ takes over completely or leaves the decision to the level below it:
   (default 10) — in which case the normal plan runs as if there were no
   storm at all (still shown as "Active", it just isn't overriding
   anything for that slot). No safety margin added on top of the
-  estimate: exactly enough is treated as enough, by design.
+  estimate: exactly enough is treated as enough, by design. Rota Watch
+  (UK rolling power cuts, see its own section) uses the same override but
+  never stands down, and comes before Storm Watch when both are active.
 
   `sensor.gridlock_storm_status` publishes the actual numbers behind
   this decision — `estimated_outage_hours`, `expected_load_kwh`,

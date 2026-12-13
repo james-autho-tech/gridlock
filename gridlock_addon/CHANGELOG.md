@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.93.0 - 2026-12-13
+
+### Rota Watch (new): UK rolling power cuts
+- On when `sensor.readiness_uk_power` or `sensor.readiness_national_grid` reads `fail`, or `input_boolean.gridlock_rota_watch` is on; `warn` does nothing
+- Charges to 100% at any price, holds with no exports, tops back up whenever the grid is on; never stands down on "one block covered"
+- Once full with the grid confirmed on, the grid runs the house so the battery stays at 100%
+- Precedence: main fuse, off-grid, Rota Watch, Storm Watch, then the rest
+- Optional block start `input_datetime.gridlock_rota_next_block`: countdown, coverage, pre-heat
+- Pre-heat in the 60 to 90 min before a block: hot water to its night target, small house boost within the flow limits; ends at the block start
+- During a block the heat pump idles (emergency heat only); resumes when the grid returns or after `rota_block_hours`
+- `sensor.gridlock_rota_status`; phone alerts on start, stop, pre-heat and 30 min before a block
+- Shown in the dashboard header and Weather and alerts panel
+- Config: `rota_watch_entity`, `rota_block_hours` (3.5), `rota_target_soc` (100), `rota_preheat` (on), `rota_preheat_boost_c` (0.5)
+
+### Changes
+- Hot water panel shows its run window as "02:00 to 04:30"
+
 ## 3.92.2 - 2026-12-11
 
 ### Fixes
