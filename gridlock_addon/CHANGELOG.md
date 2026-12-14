@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.97.2 - 2026-12-14
+
+### Heat pump COP
+- One sentence first, one row of figures: 7 days, 30 days, season, year, saved against gas
+- Day chart (heating COP, hot water COP, outside temperature) beside the weather chart; low-flow days (30 °C or less) shown in green
+- Years box is now the total row of the months table; COP bars inside the table
+- Days table and settings folded; settings labels above their boxes
+- Removed: months bar chart, duplicate days bar chart, empty "same month last year" column
+
 ## 3.97.1 - 2026-12-14
 
 ### GridWarm

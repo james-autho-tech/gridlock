@@ -1297,6 +1297,22 @@ PAGE = r"""<!doctype html>
   .gw-alert-dot { width:8px; height:8px; background:var(--amber); flex:none; }
   .gw-alert table { margin-top:10px; }
   .gw-folds { margin-top:20px; }
+  .cop-top { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+  .cop-headline { font-size:19px; line-height:1.45; margin:10px 0 16px; color:var(--ink); }
+  .cop-headline b { font-weight:600; }
+  .gw-fig .lbl + .val + .lbl { margin-top:2px; }
+  .cop-charts { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:0 28px; margin-top:22px; }
+  .cop-charts > div { display:flex; flex-direction:column; gap:8px; }
+  .cop-side { border-left:1px solid var(--line); padding-left:28px; }
+  .cop-h { font-size:15px; color:var(--ink); }
+  .cop-sec { margin-top:26px; display:flex; flex-direction:column; gap:8px; }
+  .cop-bar-cell { width:28%; }
+  .cop-bar { height:10px; background:#C46A28; }
+  table.gl-plan tr.cop-total td { border-top:2px solid var(--line); color:var(--ink); font-weight:500; }
+  .cop-settings { display:flex; flex-wrap:wrap; gap:14px; margin-top:10px; align-items:flex-end; }
+  .cop-settings .field { display:flex; flex-direction:column; gap:4px; }
+  .cop-inp { background:#141311; border:1px solid var(--line); color:var(--ink); border-radius:6px; padding:5px 8px; font-family:inherit; width:130px; }
+  @media (max-width:900px) { .cop-charts { grid-template-columns:minmax(0,1fr); gap:22px; } .cop-side { border-left:0; padding-left:0; } }
   .gw-folds details { border-bottom:1px solid var(--line); padding-bottom:12px; }
   .gw-trust { display:flex; flex-wrap:wrap; gap:40px; margin-top:24px; padding-top:20px; border-top:1px solid var(--line); }
   .gw-trust > div { flex:1 1 380px; min-width:0; }
@@ -3129,79 +3145,85 @@ const COP_HEAT = '#C46A28', COP_DHW = '#6E9CC6';
 let copLast = null, copBusy = false;
 const copN = (v, d = 1) => (v === null || v === undefined || !Number.isFinite(Number(v))) ? '-' : Number(v).toFixed(d);
 const copDay = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
-function copTile(label, per, note) {
-  return `<div class="gl-tile"><div class="lbl">${esc(label)}</div>
-    <div class="val num">${copN(per.cop, 1)}</div>
-    <div class="sub"><span class="gl-legend-dot" style="background:${COP_HEAT}"></span>heating ${copN(per.heating_cop, 1)}
-      &nbsp;<span class="gl-legend-dot" style="background:${COP_DHW}"></span>hot water ${copN(per.dhw_cop, 1)}<br>
-      ${copN(per.heat_kwh, 0)} kWh of heat from ${copN(per.elec_kwh, 0)} kWh${note ? ` · ${note}` : ''}</div></div>`;
-}
-function copBars(days) {
-  const D = days.slice(-30);
+// Low-flow days (the 28 °C trial and anything like it) stand out on the
+// weather chart, so the effect of the flow temperature can be seen.
+const COP_LOWFLOW = '#A5C48F', COP_LOWFLOW_MAX = 30.5;
+function copDayChart(days) {
+  const narrow = window.innerWidth < 700;
+  const D = days.slice(narrow ? -21 : -60);
+  if (D.length < 2) return '<div class="gl-sub">Not enough days yet.</div>';
+  const W = narrow ? 380 : 760, H = 210, L = 26, R = 34, T = 8, B = 22;
   const vals = D.flatMap((d) => [d.heating.cop, d.dhw.cop]).filter((v) => v != null);
-  if (!vals.length) return '<div class="gl-sub">Not enough days yet.</div>';
-  const H = 170, hi = Math.max(4, 2 * Math.ceil((Math.max(...vals) + 0.5) / 2)), y = yScale(0, hi, H);
-  const colW = VB_W / D.length, barW = Math.max(2, (colW - 6) / 2);
-  const bar = (v, x, colour, op, tip) => v == null ? '' :
-    `<rect x="${x.toFixed(1)}" y="${y(v).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, y(0) - y(v)).toFixed(1)}" rx="2" fill="${colour}" opacity="${op}"><title>${tip}</title></rect>`;
-  const marks = D.map((d, i) => {
-    const x0 = i * colW + 2, op = d.ok ? 1 : 0.4;
-    const tip = (m, l) => `${esc(copDay(d.date))}: ${l} COP ${copN(d[m].cop, 1)} (${copN(d[m].heat_kwh, 0)} kWh heat / ${copN(d[m].elec_kwh, 1)} kWh)${d[m].flow != null ? `, ${copN(d[m].flow, 0)}°C flow` : ''}${d.outdoor != null ? `, ${copN(d.outdoor, 1)}°C outside` : ''}${d.ok ? '' : ', small day'}`;
-    return bar(d.heating.cop, x0, COP_HEAT, op, tip('heating', 'heating')) + bar(d.dhw.cop, x0 + barW + 2, COP_DHW, op, tip('dhw', 'hot water'));
-  }).join('');
-  const ticks = [0, hi / 2, hi].map((v) => ({ frac: v / hi, label: copN(v, 0) }));
-  const nw = 'white-space:nowrap';
-  const legend = `<div class="gl-combo-legend" style="margin:8px 0 4px"><span style="${nw}"><span class="gl-legend-dot" style="background:${COP_HEAT}"></span>Heating</span><span style="${nw}"><span class="gl-legend-dot" style="background:${COP_DHW}"></span>Hot water</span><span style="color:var(--dim)">faded: a small day, read less into it</span></div>`;
-  // Four date labels at most, so they fit a phone.
-  const every = Math.max(1, Math.ceil(D.length / 4));
-  const short = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString([], { day: 'numeric', month: 'short' });
-  return legend + chartFrame(marks, H, ticks, null, barAxisLabels(D.length, every, (i) => short(D[i].date)));
+  const hi = Math.max(8, 2 * Math.ceil((Math.max(...vals, 1) + 0.3) / 2));
+  const outs = D.map((d) => d.outdoor).filter((v) => v != null);
+  const oLo = Math.min(0, Math.floor(Math.min(...outs, 0))), oHi = Math.max(20, Math.ceil(Math.max(...outs, 0) / 5) * 5);
+  const col = (W - L - R) / D.length, bw = Math.max(2, col - 2);
+  const Y = (v) => T + (1 - Math.min(v, hi) / hi) * (H - T - B), YO = (v) => T + (1 - (v - oLo) / (oHi - oLo)) * (H - T - B);
+  let g = '';
+  [0, hi / 2, hi].forEach((v) => { g += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="11">${v}</text>`; });
+  [oLo, oHi].forEach((v) => { g += `<text x="${W - R + 6}" y="${(YO(v) + 4).toFixed(1)}" fill="var(--dim)" font-size="11">${v}°</text>`; });
+  const pts = [];
+  let lastLab = -99;
+  D.forEach((d, i) => {
+    const x = L + i * col + 1, op = d.ok ? 1 : 0.45;
+    const tip = `${esc(copDay(d.date))}: COP ${copN(d.cop, 1)}, heating ${copN(d.heating.cop, 1)}${d.heating.flow != null ? ` at ${copN(d.heating.flow, 0)}°C flow` : ''}, hot water ${copN(d.dhw.cop, 1)}; ${copN(d.heat_kwh, 0)} kWh heat from ${copN(d.elec_kwh, 1)} kWh${d.outdoor != null ? `, ${copN(d.outdoor, 1)}°C outside` : ''}${d.ok ? '' : ', small day'}`;
+    if (d.heating.cop != null) g += `<rect x="${x.toFixed(1)}" y="${Y(d.heating.cop).toFixed(1)}" width="${bw.toFixed(1)}" height="${(Y(0) - Y(d.heating.cop)).toFixed(1)}" fill="${COP_HEAT}" opacity="${op}"><title>${tip}</title></rect>`;
+    if (d.dhw.cop != null) g += `<rect x="${x.toFixed(1)}" y="${(Y(d.dhw.cop) - 1.5).toFixed(1)}" width="${bw.toFixed(1)}" height="3" fill="${COP_DHW}" opacity="${op}"><title>${tip}</title></rect>`;
+    if (d.outdoor != null) pts.push(`${(x + bw / 2).toFixed(1)},${YO(d.outdoor).toFixed(1)}`);
+    const dt = new Date(d.date + 'T12:00:00');
+    if ((i === 0 || dt.getDate() === 1) && (i === 0 || i - lastLab >= (narrow ? 3 : 5))) lastLab = i, g += `<text x="${x.toFixed(1)}" y="${H - 6}" fill="var(--dim)" font-size="11">${dt.toLocaleDateString([], { day: 'numeric', month: 'short' })}</text>`;
+  });
+  if (pts.length > 1) g += `<path d="M${pts.join(' L')}" fill="none" stroke="var(--ink)" stroke-width="1.3" stroke-dasharray="4 3" opacity=".8"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="COP per day, heating and hot water, with the outside temperature">${g}</svg>`;
 }
 function copScatter(days) {
   const P = days.filter((d) => d.heating.cop != null && d.heating.elec_kwh >= 1 && d.heating.outdoor != null);
-  if (P.length < 3) return '<div class="gl-sub">Needs a few more heating days.</div>';
-  const W = 600, H = 330, L = 48, R = 14, T = 14, B = 58, FS = 17;
+  if (P.length < 3) return { svg: '<div class="gl-sub">Needs a few more heating days.</div>', low: 0 };
+  const W = 380, H = 250, L = 26, R = 10, T = 8, B = 22;
   const xs = P.map((d) => d.heating.outdoor), ys = P.map((d) => d.heating.cop);
-  const x0 = Math.floor(Math.min(...xs, 0)), x1 = Math.ceil(Math.max(...xs, 12)), y1 = Math.max(4, Math.ceil(Math.max(...ys)));
-  const X = (v) => L + (v - x0) / (x1 - x0) * (W - L - R), Y = (v) => T + (1 - v / y1) * (H - T - B);
-  const grid = [0, y1 / 2, y1].map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L - 8}" y="${(Y(v) + 6).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="${FS}">${copN(v, 0)}</text>`).join('');
-  const xt = []; for (let v = x0; v <= x1; v += Math.max(1, Math.round((x1 - x0) / 6))) xt.push(v);
-  const xg = xt.map((v) => `<text x="${X(v).toFixed(1)}" y="${H - B + 22}" text-anchor="middle" fill="var(--dim)" font-size="${FS}">${v}°</text>`).join('');
-  const dots = P.map((d) => `<circle cx="${X(d.heating.outdoor).toFixed(1)}" cy="${Y(d.heating.cop).toFixed(1)}" r="7" fill="${COP_HEAT}" stroke="var(--panel)" stroke-width="2" opacity="${d.ok ? 1 : 0.45}"><title>${esc(copDay(d.date))}: COP ${copN(d.heating.cop, 1)} at ${copN(d.heating.outdoor, 1)}°C outside, ${copN(d.heating.flow, 0)}°C flow</title></circle>`).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto;display:block" role="img" aria-label="Heating COP against outdoor temperature, one dot per day">${grid}${xg}${dots}
-    <text x="${(L + W - R) / 2}" y="${H - 8}" text-anchor="middle" fill="var(--dim)" font-size="${FS}">average outdoor temperature while heating</text></svg>`;
+  const x0 = Math.min(0, Math.floor(Math.min(...xs))), x1 = Math.max(12, Math.ceil(Math.max(...xs)));
+  const y1 = Math.max(8, 2 * Math.ceil((Math.max(...ys) + 0.3) / 2));
+  const X = (v) => L + (v - x0) / (x1 - x0) * (W - L - R), Y = (v) => T + (1 - Math.min(v, y1) / y1) * (H - T - B);
+  let g = '';
+  [0, y1 / 2, y1].forEach((v) => { g += `<line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="11">${v}</text>`; });
+  const step = Math.max(2, 2 * Math.round((x1 - x0) / 8));
+  for (let v = x0; v <= x1; v += step) g += `<text x="${X(v).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="var(--dim)" font-size="11">${v}°</text>`;
+  let low = 0;
+  // Ordinary days first, low-flow days on top.
+  const isLow = (d) => d.heating.flow != null && d.heating.flow <= COP_LOWFLOW_MAX;
+  [...P.filter((d) => !isLow(d)), ...P.filter(isLow)].forEach((d) => {
+    const lf = isLow(d); if (lf) low += 1;
+    g += `<circle cx="${X(d.heating.outdoor).toFixed(1)}" cy="${Y(d.heating.cop).toFixed(1)}" r="4.5" fill="${lf ? COP_LOWFLOW : COP_HEAT}" stroke="var(--bg)" stroke-width="1" opacity="${d.ok ? 0.95 : 0.45}"><title>${esc(copDay(d.date))}: COP ${copN(d.heating.cop, 1)} at ${copN(d.heating.outdoor, 1)}°C outside, ${copN(d.heating.flow, 0)}°C flow</title></circle>`;
+  });
+  return { svg: `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="Heating COP against outdoor temperature, one dot per day">${g}</svg>`, low };
 }
+const copMonthName = (m) => new Date(m + '-15T12:00:00').toLocaleDateString([], { month: 'short', year: 'numeric' });
+const copPounds = (p) => p == null ? '-' : `£${(p / 100).toFixed(2)}`;
 function copMonths(c) {
-  const M = c.months || [], Y = c.years || [];
+  const M = c.months || [], Yr = c.years || [];
   if (!M.length) return '';
-  const monthName = (m) => new Date(m + '-15T12:00:00').toLocaleDateString([], { month: 'short', year: 'numeric' });
-  const pounds = (p) => p == null ? '-' : `£${(p / 100).toFixed(2)}`;
+  const hasLast = M.some((r) => r.last_year && r.last_year.cop != null);
   const vsLast = (r) => {
     if (!r.last_year || r.last_year.cop == null || r.cop == null) return '-';
     const d = r.cop - r.last_year.cop;
     return `${copN(r.last_year.cop, 1)} <span style="color:${d >= 0 ? 'var(--green)' : 'var(--amber)'}">(${d >= 0 ? '+' : ''}${copN(d, 1)})</span>`;
   };
-  // Bars: COP per month, faded where the month is the meters' totals only.
-  const vals = M.map((r) => r.cop).filter((v) => v != null);
-  const H = 150, hi = Math.max(4, Math.ceil(Math.max(...vals, 1) + 0.5)), y = yScale(0, hi, H);
-  const colW = VB_W / M.length, barW = Math.max(4, colW - 8);
-  const marks = M.map((r, i) => r.cop == null ? '' : `<rect x="${(i * colW + 4).toFixed(1)}" y="${y(r.cop).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, y(0) - y(r.cop)).toFixed(1)}" rx="2" fill="${COP_HEAT}" opacity="${r.source === 'meters' ? 0.55 : 1}"><title>${esc(monthName(r.month))}: COP ${copN(r.cop, 1)}, ${copN(r.heat_kwh, 0)} kWh heat from ${copN(r.elec_kwh, 0)} kWh${r.outdoor != null ? `, ${copN(r.outdoor, 1)}°C average outside` : ''}</title></rect>`).join('');
-  const ticks = [0, hi / 2, hi].map((v) => ({ frac: v / hi, label: copN(v, 0) }));
-  const every = Math.max(1, Math.ceil(M.length / 6));
-  const chart = chartFrame(marks, H, ticks, null, barAxisLabels(M.length, every, (i) => new Date(M[i].month + '-15T12:00:00').toLocaleDateString([], { month: 'short' })));
-  const rows = [...M].reverse().map((r) => `<tr style="${r.source === 'meters' ? 'opacity:.8' : ''}"><td>${esc(monthName(r.month))}${r.source === 'meters' ? ' *' : ''}</td>
-    <td class="num">${copN(r.cop, 1)}</td><td class="num">${copN(r.heating_cop, 1)}</td><td class="num">${copN(r.dhw_cop, 1)}</td>
+  const hi = Math.max(6, ...M.map((r) => r.cop || 0));
+  const bar = (v, faded) => v == null ? '' : `<div class="cop-bar" style="width:${(v / hi * 100).toFixed(0)}%;opacity:${faded ? 0.55 : 1}"></div>`;
+  const anyMeters = M.some((r) => r.source === 'meters');
+  const rows = [...M].reverse().map((r) => `<tr><td>${esc(copMonthName(r.month))}${r.source === 'meters' ? ' *' : ''}</td>
+    <td class="num">${copN(r.cop, 1)}</td><td class="cop-bar-cell">${bar(r.cop, r.source === 'meters')}</td><td class="num">${copN(r.heating_cop, 1)}</td><td class="num">${copN(r.dhw_cop, 1)}</td>
     <td class="num">${copN(r.heat_kwh, 0)}</td><td class="num">${copN(r.elec_kwh, 0)}</td><td class="num">${r.outdoor == null ? '-' : copN(r.outdoor, 1) + '°'}</td>
-    <td class="num">${pounds(r.cost_p)}</td><td class="num">${pounds(r.gas_cost_p)}</td><td class="num">${vsLast(r)}</td></tr>`).join('');
-  const years = Y.map((y) => `<div class="gl-tile"><div class="lbl">${esc(y.year)}${y.months < 12 ? ` (${y.months} mo, from ${esc(monthName(y.first))})` : ''}</div>
-    <div class="val num">${copN(y.cop, 1)}</div>
-    <div class="sub">${copN(y.heat_kwh, 0)} kWh of heat from ${copN(y.elec_kwh, 0)} kWh${y.cost_p != null ? `<br>cost ${pounds(y.cost_p)}${y.priced_months < y.months ? ` over ${y.priced_months} priced month${y.priced_months === 1 ? '' : 's'}` : ''}` : ''}<br>gas boiler: ${pounds(y.gas_cost_p)}</div></div>`).join('');
-  return `<div class="gl-wrap"><div class="gl-h">Years</div><div class="gl-grid" style="margin-top:8px">${years}</div></div>
-    <div class="gl-wrap"><div class="gl-h">Month by month</div>${chart}
-      <div style="overflow-x:auto;margin-top:10px"><table class="gl-plan">
-        <tr><th>Month</th><th>COP</th><th>Heating</th><th>Hot water</th><th>Heat kWh</th><th>Elec kWh</th><th>Outside</th><th>Cost</th><th>Gas would be</th><th>Same month last year</th></tr>${rows}</table></div>
-      <div class="gl-sub" style="margin-top:6px">* from the heat pump meters' history in Home Assistant (whole months, before GridLock's own record): no heating/hot water split or prices, and the pump and standby allowance estimated from the months GridLock recorded. Outside is the month's average. "Same month last year" fills in from next year.</div></div>`;
+    <td class="num">${copPounds(r.cost_p)}</td>${hasLast ? `<td class="num">${vsLast(r)}</td>` : ''}</tr>`).join('');
+  const totals = [...Yr].reverse().map((y) => `<tr class="cop-total"><td>${esc(y.year)}${y.months < 12 ? ' so far' : ''}</td><td class="num">${copN(y.cop, 1)}</td><td></td><td></td><td></td>
+    <td class="num">${copN(y.heat_kwh, 0)}</td><td class="num">${copN(y.elec_kwh, 0)}</td><td></td>
+    <td class="num">${copPounds(y.cost_p)}${y.cost_p != null && y.priced_months < y.months ? `<span class="lbl"> (${y.priced_months} month${y.priced_months === 1 ? '' : 's'} priced)</span>` : ''}</td>${hasLast ? '<td></td>' : ''}</tr>`).join('');
+  return `<div class="cop-sec"><div class="cop-h">Month by month</div>
+    <div style="overflow-x:auto"><table class="gl-plan">
+      <tr><th>Month</th><th>COP</th><th></th><th>Heating</th><th>Hot water</th><th>Heat kWh</th><th>Elec kWh</th><th>Outside</th><th>Cost</th>${hasLast ? '<th>Same month last year</th>' : ''}</tr>${rows}${totals}</table></div>
+    ${anyMeters ? `<div class="gl-sub" style="margin-top:6px">* from the heat pump meters' history before GridLock kept its own: no heating and hot water split, no prices.</div>` : ''}</div>`;
 }
+let copDaysOpen = false, copSettingsOpen = false;
 function renderCop(c) {
   copLast = c;
   if (!c || !c.available) {
@@ -3210,46 +3232,62 @@ function renderCop(c) {
   if (c.empty) {
     return `<div class="gl-wrap"><div class="gl-h">Heat pump COP</div><div class="gl-sub">Collecting the first day's readings from your heat pump's meters. Figures appear here once a day has gone through.</div></div>`;
   }
-  const P = c.periods, cfg = c.settings || {};
-  const season = P.season, gasP = season.gas_p_per_kwh_heat, myP = season.p_per_kwh_heat;
-  const money = myP != null
-    ? `Heat has cost you <b style="color:var(--ink)">${copN(myP, 1)}p</b> per kWh this season; a ${copN((cfg.boiler_eff || 0.9) * 100, 0)}% efficient gas boiler at ${copN(cfg.gas_p, 1)}p per kWh of gas would be <b style="color:var(--ink)">${copN(gasP, 1)}p</b>.`
-    : `A ${copN((cfg.boiler_eff || 0.9) * 100, 0)}% efficient gas boiler at ${copN(cfg.gas_p, 1)}p per kWh of gas makes heat at ${copN(gasP, 1)}p per kWh; your own cost per kWh of heat appears once a full day has been priced.`;
+  const P = c.periods, cfg = c.settings || {}, wk = P.week, season = P.season;
+  const ukDate = (iso) => iso ? `${iso.slice(8, 10)}-${iso.slice(5, 7)}` : '';
+  const headline = `This week every kWh of electricity made <b class="num">${copN(wk.cop, 1)} kWh</b> of heat: <span style="color:${COP_HEAT}">${copN(wk.heating_cop, 1)}</span> heating the house, <span style="color:${COP_DHW}">${copN(wk.dhw_cop, 1)}</span> heating water.${wk.p_per_kwh_heat != null ? ` Heat cost <span class="num">${copN(wk.p_per_kwh_heat, 1)}p</span> a kWh; gas would have been <span class="num">${copN(wk.gas_p_per_kwh_heat, 1)}p</span>.` : ''}`;
+  const fig = (lbl, val, sub, color) => `<div class="gw-fig"><div class="lbl">${lbl}</div><div class="val num"${color ? ` style="color:${color}"` : ''}>${val}</div><div class="lbl">${sub}</div></div>`;
+  const kwh = (per) => `${copN(per.heat_kwh, 0)} kWh heat from ${copN(per.elec_kwh, 0)}`;
+  const yr = (c.years || []).slice(-1)[0];
+  const saved = season.p_per_kwh_heat != null && season.gas_p_per_kwh_heat != null ? season.heat_kwh * (season.gas_p_per_kwh_heat - season.p_per_kwh_heat) / 100 : null;
+  const figures = `<div class="gw-figs">
+    ${fig('Last 7 days', copN(wk.cop, 1), kwh(wk))}
+    ${fig('Last 30 days', copN(P.month.cop, 1), kwh(P.month))}
+    ${fig(`Season, since ${ukDate(c.season_start)}`, copN(season.cop, 1), kwh(season))}
+    ${yr ? fig(`${esc(yr.year)}${yr.months < 12 ? `, since ${esc(new Date(yr.first + '-15T12:00:00').toLocaleDateString([], { month: 'long' }))}` : ''}`, copN(yr.cop, 1), `${copN(yr.heat_kwh, 0)} kWh heat from ${copN(yr.elec_kwh, 0)}`) : ''}
+    ${saved != null ? fig('Saved against gas, this season', `£${saved.toFixed(0)}`, `heat at ${copN(season.p_per_kwh_heat, 1)}p a kWh, gas ${copN(season.gas_p_per_kwh_heat, 1)}p`, 'var(--green)') : ''}
+  </div>`;
+  const sc = copScatter(c.days);
+  const nDays = Math.min(window.innerWidth < 700 ? 21 : 60, c.days.length);
+  const charts = `<div class="cop-charts">
+    <div><div class="cop-h">Day by day, last ${nDays} days</div>
+      <div class="gw-legend"><span><i style="background:${COP_HEAT}"></i>Heating COP</span><span><i style="background:${COP_DHW};height:3px;vertical-align:3px"></i>Hot water COP</span><span><i style="background:none;border-top:1.5px dashed var(--ink);height:0;vertical-align:3px"></i>Outside, right axis</span><span>faded: a small day</span></div>
+      ${copDayChart(c.days)}</div>
+    <div class="cop-side"><div class="cop-h">Heating COP against the weather</div>
+      <div class="gw-legend"><span>one dot per day, outside temperature along the bottom</span>${sc.low ? `<span><i style="background:${COP_LOWFLOW};border-radius:50%"></i>flow 30 °C or lower</span>` : ''}</div>
+      ${sc.svg}</div>
+  </div>`;
   const rows = [...c.days].reverse().map((d) => `<tr style="${d.ok ? '' : 'opacity:.55'}"><td>${esc(copDay(d.date))}</td><td class="num">${copN(d.cop, 1)}</td><td class="num">${copN(d.heating.cop, 1)}</td><td class="num">${copN(d.dhw.cop, 1)}</td><td class="num">${copN(d.heat_kwh, 0)}</td><td class="num">${copN(d.elec_kwh, 1)}</td><td class="num">${copN(d.outdoor, 1)}°</td><td class="num">${copN(d.heating.flow, 0)}°</td><td class="num">${copN(d.heating.hours + d.dhw.hours, 1)} h</td></tr>`).join('');
-  const inp = 'background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:4px 6px;font-family:inherit;width:90px';
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const field = (lbl, ctl) => `<div class="field"><div class="lbl">${lbl}</div>${ctl}</div>`;
+  const num = (id, step, val) => `<input id="${id}" type="number" step="${step}" value="${val}" class="cop-inp">`;
   return `<div class="gl-wrap">
-      <div class="gl-h">Heat pump COP</div>
-      <div class="gl-sub">COP is how many kWh of heat the heat pump makes from each kWh of electricity. A gas boiler manages about 0.9; a heat pump 3 to 4 over a year is good, and it rises in mild weather and with lower flow temperatures.</div>
-      <div class="gl-grid" style="margin-top:12px">
-        ${copTile('Last 7 days', P.week)}
-        ${copTile('Last 30 days', P.month)}
-        ${copTile('Season so far (SCOP)', P.season, `since ${esc(copDay(c.season_start))}`)}
+      <div class="cop-top"><div class="gl-h">Heat pump COP</div>
+        <div style="display:flex;gap:8px"><button class="gl-btn-sm" onclick="copShareImage()">Share image</button><button class="gl-btn-sm" onclick="copShareHtml()">Web page</button></div></div>
+      <div class="cop-headline">${headline}</div>
+      ${figures}
+      ${charts}
+      ${copMonths(c)}
+      <div class="gw-folds">
+        <details ${copDaysOpen ? 'open' : ''} ontoggle="copDaysOpen = this.open">
+          <summary style="cursor:pointer;color:var(--ink);font-weight:600;margin-top:14px">All ${c.days.length} days <span class="lbl" style="font-weight:400;margin-left:8px">heat, electricity, outside, flow and hours run for each day</span></summary>
+          <div style="overflow-x:auto;margin-top:10px"><table class="gl-plan">
+            <tr><th>Day</th><th>COP</th><th>Heating</th><th>Hot water</th><th>Heat kWh</th><th>Elec kWh</th><th>Outside</th><th>Flow</th><th>Ran</th></tr>${rows}</table></div>
+          <div class="gl-sub" style="margin-top:6px">The meters count whole kWh, so a single day's heating and hot water split is rough; weeks and months are solid. Faded days used under 3 kWh. Electricity includes an allowance for what the unit's meter misses: the indoor pump (${copN(cfg.pump_w, 0)} W while running) and standby (${copN(cfg.standby_w, 0)} W).</div>
+        </details>
+        <details ${copSettingsOpen ? 'open' : ''} ontoggle="copSettingsOpen = this.open">
+          <summary style="cursor:pointer;color:var(--ink);font-weight:600;margin-top:14px">Settings <span class="lbl" style="font-weight:400;margin-left:8px">gas ${copN(cfg.gas_p, 1)}p, boiler ${copN((cfg.boiler_eff || 0.9) * 100, 0)}%, pump ${copN(cfg.pump_w, 0)} W, standby ${copN(cfg.standby_w, 0)} W, season from ${months[(cfg.season_start_month || 9) - 1]}</span></summary>
+          <div class="cop-settings">
+            ${field('Gas price, p per kWh', num('cop-gas', '0.1', copN(cfg.gas_p, 1)))}
+            ${field('Boiler efficiency, %', num('cop-eff', '1', copN((cfg.boiler_eff || 0.9) * 100, 0)))}
+            ${field('Indoor pump, W', num('cop-pump', '5', copN(cfg.pump_w, 0)))}
+            ${field('Standby, W', num('cop-standby', '5', copN(cfg.standby_w, 0)))}
+            ${field('Season starts', `<select id="cop-season" class="cop-inp">${months.map((m, i) => `<option value="${i + 1}"${cfg.season_start_month === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}</select>`)}
+            ${field('Name on share card', `<input id="cop-name" type="text" maxlength="40" value="${esc(cfg.share_name || '')}" placeholder="optional" class="cop-inp">`)}
+            <div class="field"><div class="lbl">&nbsp;</div><button class="gl-btn-sm" onclick="saveCop()">Save</button></div>
+          </div>
+        </details>
       </div>
-      <div class="gl-sub" style="margin-top:10px">${money}</div>
-      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-        <button class="gl-btn-sm" onclick="copShareImage()">Download share image</button>
-        <button class="gl-btn-sm" onclick="copShareHtml()">Download web page</button>
-      </div>
-    </div>
-    ${copMonths(c)}
-    <div class="gl-wrap"><div class="gl-h">Day by day</div>${copBars(c.days)}
-      <div class="gl-sub" style="margin-top:4px">COP per day. Hover a bar for the day's heat, electricity and temperatures.</div></div>
-    <div class="gl-wrap"><div class="gl-h">Heating COP and the weather</div>${copScatter(c.days)}
-      <div class="gl-sub">One dot per day. Colder days pull COP down; a lower flow temperature lifts it.</div></div>
-    <div class="gl-wrap"><div class="gl-h">Days</div><div style="overflow-x:auto"><table class="gl-plan">
-      <tr><th>Day</th><th>COP</th><th>Heating</th><th>Hot water</th><th>Heat kWh</th><th>Elec kWh</th><th>Outside</th><th>Flow</th><th>Ran</th></tr>${rows}</table></div>
-      <div class="gl-sub" style="margin-top:6px">From the heat pump's own meters, which count in whole kWh, so a single day's heating/hot water split is rough; weeks and months are solid. Faded days used under 3 kWh. Electricity includes an allowance for what the unit's meter usually misses: the indoor pump (${copN(cfg.pump_w, 0)} W while running) and standby (${copN(cfg.standby_w, 0)} W).</div></div>
-    <div class="gl-wrap"><div class="gl-h">Settings</div>
-      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center" class="gl-sub">
-        <label>Gas price <input id="cop-gas" type="number" step="0.1" value="${copN(cfg.gas_p, 1)}" style="${inp}"> p/kWh</label>
-        <label>Boiler efficiency <input id="cop-eff" type="number" step="1" value="${copN((cfg.boiler_eff || 0.9) * 100, 0)}" style="${inp}"> %</label>
-        <label>Indoor pump <input id="cop-pump" type="number" step="5" value="${copN(cfg.pump_w, 0)}" style="${inp}"> W</label>
-        <label>Standby <input id="cop-standby" type="number" step="5" value="${copN(cfg.standby_w, 0)}" style="${inp}"> W</label>
-        <label>Season starts <select id="cop-season" style="${inp}">${months.map((m, i) => `<option value="${i + 1}"${cfg.season_start_month === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}</select></label>
-        <label>Name on share card <input id="cop-name" type="text" maxlength="40" value="${esc(cfg.share_name || '')}" placeholder="optional" style="${inp};width:160px"></label>
-        <button class="gl-btn-sm" onclick="saveCop()">Save</button>
-      </div></div>`;
+    </div>`;
 }
 async function showAppPairing() {
   const el = document.getElementById('app-pairing');
