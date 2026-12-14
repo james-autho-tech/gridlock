@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.94.1 - 2026-12-14
+
+### Dashboard look
+- Pages use the full window width (no 1240px cap leaving the right side empty)
+- Overview: cars and EV planned in their own row with wider tiles, prices and money in one row
+- House picture up to 1100px wide
+
 ## 3.94.0 - 2026-12-14
 
 ### Dashboard look

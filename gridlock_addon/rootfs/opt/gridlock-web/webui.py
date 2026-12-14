@@ -1179,7 +1179,11 @@ PAGE = r"""<!doctype html>
   .gl-nav-btn { font-weight:400; font-size:14px; letter-spacing:0; border-radius:4px; color:#B3ADA3; min-height:36px; }
   .gl-nav-btn.active { color:var(--ink); background:#22201C; box-shadow:inset 2px 0 0 var(--amber); }
   .gl-nav { background:var(--bg); padding:12px 32px; }
-  .tab-page { padding:28px 32px 48px; max-width:1240px; }
+  .tab-page { padding:28px 32px 48px; }
+  .gl-grid { margin-top:18px; }
+  .gl-grid + .gl-grid { margin-top:0; }
+  .gl-cars { grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); }
+  .flow-svg { max-width:1100px; }
   .gl, .gl-wrap { background:none; border:0; border-top:1px solid var(--line); border-radius:0;
                   padding:24px 0 8px; margin-bottom:24px; }
   .tab-page > .gl:first-child, .tab-page > .gl-wrap:first-child { border-top:0; padding-top:0; }
@@ -4353,6 +4357,8 @@ async function refresh() {
             : `<div class="val num" style="color:${Number(d.savings_week) >= 0 ? 'var(--green)' : 'var(--amber)'}">£${Number(d.savings_week).toFixed(2)}</div>`}${sparkline((d.daily_savings_history || []).slice(-14).map(p => p.saved), 'var(--green)')}</div>
           <div class="gl-tile"><div class="lbl">Plan cost 24h</div><div class="val num" style="color:${Number(d.plan_cost_24h) <= 0 ? 'var(--green)' : 'var(--amber)'}">£${Number(d.plan_cost_24h).toFixed(2)}</div>${sparkline(planCol(d.plan_table, 'total_gbp'), 'var(--cyan)')}</div>
           <div class="gl-tile"><div class="lbl">Best tariff</div><div class="val" style="font-size:16px">${d.best_tariff}</div></div>
+        </div>
+        <div class="gl-grid gl-cars">
           <div class="gl-tile"><div class="lbl">EV planned</div><div class="val num" style="color:var(--cyan)">${d.ev_planned_kwh} kWh</div></div>
           ${renderEvTiles(d.evs, d.ev_charge_assist)}
         </div>
