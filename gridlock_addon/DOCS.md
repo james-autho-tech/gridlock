@@ -1044,7 +1044,7 @@ takes over completely or leaves the decision to the level below it:
 | 0 (highest) | **Main fuse load management** | Yes, while other loads leave too little headroom: the charge rate is throttled (or paused) to stay under the main fuse, whatever else is active. |
 | 1 | **Off-grid**, confirmed by the inverter's own grid-connection sensor | Yes: no grid to trade against, so price and mode stop mattering: self-consumption only, never charging or exporting. During Rota Watch it shows "Rota Watch - Holding (Off-Grid)", during Storm Watch "Storm Watch - Holding (Off-Grid)"; the outcome is the same. |
 | 2 | **Rota Watch** (UK rolling power cuts announced, or its manual switch) | Yes: charges to 100% at any price and holds, no exports, and keeps topping up between blocks. Never stands down while active. See "Rota Watch" above. |
-| 3 | **Storm Watch**, while active *and* the battery doesn't already have enough banked for the estimated outage | Yes: charges to target and holds, no exports, regardless of price or mode. Stands down (falls through to normal planning) once the reserve genuinely covers the estimated outage. |
+| 3 | **Storm Watch**, while active *and* the battery doesn't already have enough banked for the estimated outage | Yes: charges toward target only at or below `cheap_rate_threshold`, otherwise holds (battery still runs the house, no exports); never buys at the peak rate. Stands down (falls through to normal planning) once the reserve genuinely covers the estimated outage. |
 | 4 | **Saving Session** (a joined Octopus event) | Only when the reward is actually worth it: forces export regardless of mode if the session's points-to-£ value beats the export degradation cost; otherwise falls through to the normal plan (see "Octoplus sessions" above). |
 | 5 | **EV Protection**, while your EV is charging concurrently | Partially: blocks battery discharge to the house (so it doesn't fight the EV for the shared circuit) and switches to "Command Charging (PV First)" so any solar still reaches the house; doesn't touch export decisions elsewhere in the plan. |
 | 6 | **On-peak reserve** | Not an override as such: a standing constraint the mode-driven plan always has to satisfy: enough SoC must survive to reach the next cheap slot without hitting the floor, crediting any solar surplus expected before then. |
@@ -1072,8 +1072,12 @@ takes over completely or leaves the decision to the level below it:
   a slot counts as "off-peak", both for pacing self-consumption toward
   the next cheap window and as the hard floor for grid-charging.
 - `storm_watch_entity` / `storm_watch_target_soc` — MeteoAlarm-driven
-  override: charge to target and hold, no exports, regardless of
-  price, while an alert matching the configured severity is active.
+  override, also set off by a planned SSEN interruption for your postcode
+  or the manual switch: charge toward target only while the import rate
+  is at or below `cheap_rate_threshold`, otherwise hold (the battery still
+  runs the house, no exports). It never buys at the peak rate: if the
+  warning comes after the cheap window, the outage gets what's in the
+  battery.
   Stands down instead if the battery already has enough banked to
   cover the estimated outage — SSEN's own estimated restoration time
   when the trigger is a planned SSEN interruption, otherwise `storm_fallback_hours`
@@ -1087,15 +1091,17 @@ takes over completely or leaves the decision to the level below it:
   `sensor.gridlock_storm_status` publishes the actual numbers behind
   this decision — `estimated_outage_hours`, `expected_load_kwh`,
   `usable_reserve_kwh`, `reserve_sufficient` — since "why is it still
-  charging at 90%?" has no answer otherwise: Storm Watch charges toward
-  `storm_watch_target_soc` regardless of *current* SoC unless the
+  charging at 90%?" has no answer otherwise: on a cheap rate Storm Watch
+  charges toward `storm_watch_target_soc` regardless of *current* SoC unless the
   reserve already covers the *estimated outage*, and a high SoC doesn't
   automatically mean it does (a long fallback window, or an
   over-estimated learned load profile, can both push the required
   reserve above what even 90%+ provides).
 - `ssen_postcode` — enables SSEN Power Track outage polling directly
-  (no HA sensor needed); leave commented out to disable it. Only planned
-  interruptions turn Storm Watch on: an unplanned fault on this supply has
+  (no HA sensor needed); leave commented out to disable it. Use your full
+  postcode (`GU7 2AB`): SSEN lists every postcode a job affects, and a full
+  postcode matches only yours. A sector (`GU7 2`) still works but matches
+  every street in it. Only planned interruptions turn Storm Watch on: an unplanned fault on this supply has
   already cut the power (off-grid handling takes over), so one seen while
   the grid is on is someone else's cable.
 - `grid_connection_status_entity` — Sigenergy's own "grid connection

@@ -120,6 +120,22 @@ THERMAL_HORIZON_STEPS = SLOT_MIN * HORIZON_SLOTS // THERMAL_STEP_MIN
 # so this is thermal output divided by the modelled COP.
 HEATPUMP_POWER_ENTITY = "sensor.gridlock_heatpump_power"
 
+_FULL_POSTCODE = re.compile(r"^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$")
+
+
+def postcode_matches(configured, area):
+    """A full postcode (GU7 2AB) matches only that postcode in SSEN's
+    affectedAreas; a sector (GU7 2) matches every postcode starting with it,
+    which covers whole neighbourhoods and fires for other streets' jobs."""
+    want = "".join(str(configured or "").upper().split())
+    got = "".join(str(area or "").upper().split())
+    if not want or not got:
+        return False
+    if _FULL_POSTCODE.match(want):
+        return got == want
+    return str(area).upper().strip().startswith(str(configured).upper().strip())
+
+
 # A compressor running at or below this speed is near the bottom of its
 # range; only there does its output say anything about the minimum it can
 # turn down to. Inverter heat pumps typically bottom out around 15-25 Hz.
@@ -792,8 +808,6 @@ class GridLock(hass.Hass):
             "https://external.distribution.prd.ssen.co.uk"
             "/opendataportal-prd/v4/api/getallfaults")
         self.ssen_state = {"local": 0, "planned": 0, "severe": False, "faults": []}
-        # When each SSEN fault ref was first seen (persisted, so a restart
-        # doesn't make an old fault look new again).
         # Axle grid events: opt-in, polled only once an API key is saved on
         # the dashboard. Persisted so a restart mid-event still follows it.
         self._axle_events = core_axle.parse_events(self._load_json("axle_events.json", []))
@@ -2948,9 +2962,8 @@ class GridLock(hass.Hass):
     # SSEN / CARBON / STORM
     # ------------------------------------------------------------------
     def parse_ssen(self, data):
-        pc = self.ssen_postcode
         local = [f for f in data.get("faults", [])
-                 if any(str(area).upper().startswith(pc)
+                 if any(postcode_matches(self.ssen_postcode, area)
                         for area in (f.get("affectedAreas") or []))]
         planned = [f for f in local if f.get("type") == "PSI"]
         return {"local": len(local), "planned": len(planned),
@@ -8504,8 +8517,7 @@ class GridLock(hass.Hass):
                 discharge_kw=self.discharge_kw, charge_kw=self.charge_kw,
                 ev_concurrent_charge_kw=self.ev_concurrent_charge_kw, ev_active=ev_active,
                 usable_kwh=usable_kwh, expected_load_kwh=expected_load_kwh,
-                charge_ok=cur["imp"] <= self.cheap_rate,
-                min_reserve_kwh=self._expected_load_kwh(now, min(outage_hours, self.storm_fallback_hours)))
+                charge_ok=cur["imp"] <= self.cheap_rate)
 
         # Logged only on the transition into/out of this state, not every
         # tick it remains true — logging it unconditionally each tick (as

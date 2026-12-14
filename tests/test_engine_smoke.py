@@ -1295,6 +1295,20 @@ def test_only_planned_ssen_interruptions_trigger_storm_watch(engine):
     assert g.storm_active()                                  # planned interruptions count
 
 
+def test_ssen_full_postcode_matches_only_that_postcode(engine):
+    g, _ = engine
+    feed = {"faults": [
+        {"reference": "A", "type": "PSI", "affectedAreas": ["GU7 2XX", "GU7 2XY"]},
+        {"reference": "B", "type": "PSI", "affectedAreas": ["gu7 2zz"]},
+        {"reference": "C", "type": "LV", "affectedAreas": ["GU7 1AA"]}]}
+    g.ssen_postcode = "GU7 2ZZ"
+    assert [f["ref"] for f in g.parse_ssen(feed)["faults"]] == ["B"]
+    g.ssen_postcode = "gu72xy"
+    assert [f["ref"] for f in g.parse_ssen(feed)["faults"]] == ["A"]
+    g.ssen_postcode = "GU7 2"                                # a sector still matches the lot
+    assert [f["ref"] for f in g.parse_ssen(feed)["faults"]] == ["A", "B"]
+
+
 def test_dispatch_the_car_stopped_drawing_in_is_priced_at_peak(engine):
     """The car hit its 80% limit at 11:38 with EDF's dispatch still planned to
     14:30 and the rate sensors at 6.66p. GridLock kept treating it as cheap

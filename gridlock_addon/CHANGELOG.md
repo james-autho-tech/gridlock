@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.93.2 - 2026-12-14
+
+### Changes
+- Storm Watch charges only at or below `cheap_rate_threshold`; never buys at the peak rate (the "below 10 h minimum" peak top-up is gone). Not cheap: holds, battery still runs the house, no exports
+- `ssen_postcode` / `ssen_postcode_override` accepts a full postcode and then matches only that postcode in SSEN's job list; a sector (`GU7 2`) still matches the whole sector
+
 ## 3.93.1 - 2026-12-14
 
 ### Fixes

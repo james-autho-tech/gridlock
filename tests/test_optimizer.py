@@ -882,10 +882,10 @@ def test_pv_fills_battery_to_full_before_any_direct_export():
             "export revenue was recorded for the surplus PV")
 
 
-def test_storm_override_charges_regardless_of_price():
+def test_storm_override_charges_on_a_cheap_rate():
     decision = optimizer.storm_decision(
         soc0_pct=40.0, storm_target_soc=100.0, discharge_kw=10.0,
-        charge_kw=10.0, ev_concurrent_charge_kw=5.0, ev_active=False)
+        charge_kw=10.0, ev_concurrent_charge_kw=5.0, ev_active=False, charge_ok=True)
     assert decision["charging"] is True
     assert decision["state"] == "Storm Watch — Charging"
     assert decision["charge_kw"] == 10.0
@@ -921,7 +921,7 @@ def test_storm_override_holds_charge_kw_zero_even_with_ev_active():
 def test_storm_override_ev_active_clamps_discharge_zero():
     decision = optimizer.storm_decision(
         soc0_pct=40.0, storm_target_soc=100.0, discharge_kw=10.0,
-        charge_kw=10.0, ev_concurrent_charge_kw=5.0, ev_active=True)
+        charge_kw=10.0, ev_concurrent_charge_kw=5.0, ev_active=True, charge_ok=True)
     assert decision["disch_kw"] == 0.0
     assert decision["charge_kw"] == 5.0
 
@@ -944,7 +944,7 @@ def test_storm_override_still_charges_when_reserve_falls_short_of_the_outage():
     decision = optimizer.storm_decision(
         soc0_pct=40.0, storm_target_soc=100.0, discharge_kw=10.0,
         charge_kw=10.0, ev_concurrent_charge_kw=5.0, ev_active=False,
-        usable_kwh=4.0, expected_load_kwh=5.0)
+        usable_kwh=4.0, expected_load_kwh=5.0, charge_ok=True)
     assert decision["override"] is True
     assert decision["charging"] is True
     assert decision["state"] == "Storm Watch — Charging"
@@ -1060,36 +1060,43 @@ def test_equally_cheap_slots_are_charged_early():
     assert sum(charged[:3]) >= sum(charged) - 1e-6, charged     # all of it in the first slots
 
 
-def _storm(soc, usable, expected, charge_ok, min_reserve):
+def _storm(soc, usable, expected, charge_ok):
     return optimizer.storm_decision(soc, storm_target_soc=100.0, discharge_kw=10.0, charge_kw=10.0,
                                     ev_concurrent_charge_kw=5.0, ev_active=False,
                                     usable_kwh=usable, expected_load_kwh=expected,
-                                    charge_ok=charge_ok, min_reserve_kwh=min_reserve)
+                                    charge_ok=charge_ok)
 
 
 def test_storm_watch_doesnt_buy_at_peak_with_a_decent_reserve():
-    # 66% (22 kWh) vs 27 h of use (30 kWh), peak rate, 10 h minimum (10 kWh): hold, don't buy.
-    d = _storm(66.0, 22.0, 30.0, charge_ok=False, min_reserve=10.0)
+    d = _storm(66.0, 22.0, 30.0, charge_ok=False)
     assert d["state"] == "Storm Watch — Holding" and d["charge_kw"] == 0.0
 
 
 def test_storm_watch_tops_up_at_a_cheap_rate():
-    d = _storm(66.0, 22.0, 30.0, charge_ok=True, min_reserve=10.0)
+    d = _storm(66.0, 22.0, 30.0, charge_ok=True)
     assert d["charging"] is True
 
 
-def test_storm_watch_buys_at_peak_only_below_the_minimum():
-    d = _storm(20.0, 6.5, 30.0, charge_ok=False, min_reserve=10.0)
-    assert d["charging"] is True
+def test_storm_watch_never_buys_at_peak_even_nearly_empty():
+    # 14-12-2026: 10 kW at 34.5p because the reserve was a hair under 10 h.
+    d = _storm(20.0, 6.5, 30.0, charge_ok=False)
+    assert d["charging"] is False and d["charge_kw"] == 0.0
+    assert d["state"] == "Storm Watch — Holding" and d["disch_kw"] == 10.0   # still runs the house
+
+
+def test_storm_watch_without_price_info_doesnt_charge():
+    d = optimizer.storm_decision(40.0, storm_target_soc=100.0, discharge_kw=10.0, charge_kw=10.0,
+                                 ev_concurrent_charge_kw=5.0, ev_active=False)
+    assert d["charging"] is False
 
 
 def test_storm_watch_tops_up_on_the_cheap_rate_even_with_enough_banked():
-    d = _storm(60.0, 20.0, 8.0, charge_ok=True, min_reserve=6.0)
+    d = _storm(60.0, 20.0, 8.0, charge_ok=True)
     assert d["charging"] is True
 
 
 def test_storm_watch_stands_down_at_peak_with_enough_banked():
-    d = _storm(60.0, 20.0, 8.0, charge_ok=False, min_reserve=6.0)
+    d = _storm(60.0, 20.0, 8.0, charge_ok=False)
     assert d["state"] == "Storm Watch — Reserve Sufficient" and d["override"] is False
 
 

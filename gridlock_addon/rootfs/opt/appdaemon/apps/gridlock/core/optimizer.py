@@ -776,52 +776,33 @@ def solve(slots, soc0_pct, cfg, *, today_date=None):
 def storm_decision(soc0_pct, *, storm_target_soc, discharge_kw, charge_kw,
                     ev_concurrent_charge_kw, ev_active,
                     usable_kwh=None, expected_load_kwh=None,
-                    charge_ok=False, min_reserve_kwh=None):
-    """Pure port of the live Storm Watch override — charge to
-    storm_target_soc regardless of price/peak-block, then hold (no
-    exports). Deliberately not run through the LP: storm duration is
-    unpredictable (weather alerts have no fixed end time), so, same as
-    before, this drives the live control command directly rather than
-    the 48h plan.
+                    charge_ok=False):
+    """Pure port of the live Storm Watch override: charge toward
+    storm_target_soc on a cheap/free rate only, otherwise hold (the battery
+    still runs the house, no exports). Never buys at the peak rate: an
+    outage on this supply is rare and the Sigen backs the house up with
+    whatever is in it, so paying peak to top up isn't worth it (14-12-2026:
+    a fault down the road had it importing 10 kW at 34.5p). Deliberately
+    not run through the LP: an outage has no fixed end, so this drives the
+    live command directly rather than the 48h plan.
 
-    usable_kwh/expected_load_kwh (optional, both required together to take
-    effect): energy already banked above the normal floor vs. what's
-    forecast to be needed over the estimated outage window. When the
-    reserve already covers it outright (no safety margin added — an
-    explicit choice, not an oversight: the estimate itself, not an
-    arbitrary buffer on top, is what's meant to decide this), Storm Watch
-    has nothing left to protect against for this slot — "override": False
-    tells the caller to run its own normal price-optimised action instead
-    of forcing charge/hold against a risk that's already covered."""
-    # On a cheap/free rate a top-up is cheap insurance whatever the
-    # reserve already covers -- the "sufficient, carry on as normal"
-    # stand-down only applies when charging would cost the peak rate.
+    usable_kwh/expected_load_kwh (both needed to take effect): energy
+    banked above the normal floor vs. what the estimated outage needs.
+    Outside a cheap rate, with that already covered, "override": False
+    hands the slot back to the normal price-optimised plan."""
+    disch = 0.0 if ev_active else discharge_kw
     if (usable_kwh is not None and expected_load_kwh is not None
             and usable_kwh >= expected_load_kwh
             and not (charge_ok and soc0_pct < storm_target_soc - 1)):
-        disch = 0.0 if ev_active else discharge_kw
         return {"state": "Storm Watch — Reserve Sufficient", "disch_kw": disch,
                 "charge_kw": 0.0, "charging": False, "override": False}
-    disch = 0.0 if ev_active else discharge_kw
-    # Topping up toward the target only at a cheap/free rate (charge_ok) --
-    # at any price only while the reserve is below min_reserve_kwh, the
-    # minimum worth paying the peak rate for. 66% in hand and a peak rate
-    # is not a reason to buy.
-    below_minimum = (usable_kwh is not None and min_reserve_kwh is not None
-                     and usable_kwh < min_reserve_kwh)
-    # No price information at all (min_reserve_kwh None, the original
-    # contract) keeps the original "charge to the target" behaviour.
-    if soc0_pct < storm_target_soc - 1 and (charge_ok or below_minimum or min_reserve_kwh is None):
+    if charge_ok and soc0_pct < storm_target_soc - 1:
         chg = ev_concurrent_charge_kw if ev_active else charge_kw
         return {"state": "Storm Watch — Charging", "disch_kw": disch,
                 "charge_kw": chg, "charging": True, "override": True}
-    # Once at/above target there's nothing left to charge TOWARD — holding
-    # means genuinely holding, not "cap discharge but leave a nonzero
-    # charge-rate allowance in place." Confirmed live: SoC 100%, state
-    # already "Storm Watch — Holding", and the inverter was still pulling
-    # ~1.7kW of grid import straight into an already-full battery, because
-    # "Maximum Self Consumption" mode doesn't itself know the battery has
-    # nowhere left to put that charge — only the commanded rate limit does.
+    # Full, or not cheap: hold. Charge rate 0 so the inverter can't pull
+    # grid into the battery on its own (seen live at 100%: ~1.7 kW import
+    # under "Maximum Self Consumption" with a nonzero charge allowance).
     return {"state": "Storm Watch — Holding", "disch_kw": disch,
             "charge_kw": 0.0, "charging": False, "override": True}
 
