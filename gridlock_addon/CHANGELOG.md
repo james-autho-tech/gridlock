@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.93.1 - 2026-12-14
+
+### Fixes
+- Storm Watch: unplanned SSEN faults no longer trigger it, only planned interruptions (a fault down the road had it grid-charging at 10 kW on the peak rate)
+- Removed the 2 h "fresh fault" rule and `ssen_first_seen.json` tracking (a fault that blipped out of SSEN's feed came back looking new)
+
 ## 3.93.0 - 2026-12-13
 
 ### Rota Watch (new): UK rolling power cuts

@@ -1076,7 +1076,7 @@ takes over completely or leaves the decision to the level below it:
   price, while an alert matching the configured severity is active.
   Stands down instead if the battery already has enough banked to
   cover the estimated outage — SSEN's own estimated restoration time
-  when the trigger is a real SSEN outage, otherwise `storm_fallback_hours`
+  when the trigger is a planned SSEN interruption, otherwise `storm_fallback_hours`
   (default 10) — in which case the normal plan runs as if there were no
   storm at all (still shown as "Active", it just isn't overriding
   anything for that slot). No safety margin added on top of the
@@ -1094,7 +1094,10 @@ takes over completely or leaves the decision to the level below it:
   over-estimated learned load profile, can both push the required
   reserve above what even 90%+ provides).
 - `ssen_postcode` — enables SSEN Power Track outage polling directly
-  (no HA sensor needed); leave commented out to disable it.
+  (no HA sensor needed); leave commented out to disable it. Only planned
+  interruptions turn Storm Watch on: an unplanned fault on this supply has
+  already cut the power (off-grid handling takes over), so one seen while
+  the grid is on is someone else's cable.
 - `grid_connection_status_entity` — Sigenergy's own "grid connection
   status" sensor (auto-discovered off the same device as `sigen_mode` if
   not set). Overrides EVERYTHING else, including Storm Watch, the moment

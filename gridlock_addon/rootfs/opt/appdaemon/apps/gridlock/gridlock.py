@@ -120,11 +120,6 @@ THERMAL_HORIZON_STEPS = SLOT_MIN * HORIZON_SLOTS // THERMAL_STEP_MIN
 # so this is thermal output divided by the modelled COP.
 HEATPUMP_POWER_ENTITY = "sensor.gridlock_heatpump_power"
 
-# An unplanned SSEN fault in the postcode counts for Storm Watch only this
-# long after it first appears -- still open after that with this house on
-# grid, it's on someone else's supply.
-STORM_FAULT_FRESH_HOURS = 2.0
-
 # A compressor running at or below this speed is near the bottom of its
 # range; only there does its output say anything about the minimum it can
 # turn down to. Inverter heat pumps typically bottom out around 15-25 Hz.
@@ -799,7 +794,6 @@ class GridLock(hass.Hass):
         self.ssen_state = {"local": 0, "planned": 0, "severe": False, "faults": []}
         # When each SSEN fault ref was first seen (persisted, so a restart
         # doesn't make an old fault look new again).
-        self._ssen_first_seen = self._load_json("ssen_first_seen.json", {}) or {}
         # Axle grid events: opt-in, polled only once an API key is saved on
         # the dashboard. Persisted so a restart mid-event still follows it.
         self._axle_events = core_axle.parse_events(self._load_json("axle_events.json", []))
@@ -3059,14 +3053,6 @@ class GridLock(hass.Hass):
             return
         prev = self.ssen_state
         self.ssen_state = self.parse_ssen(data)
-        now_iso = self.get_now().isoformat()
-        refs = {f.get("ref") for f in self.ssen_state["faults"] if f.get("ref")}
-        seen = {r: t for r, t in self._ssen_first_seen.items() if r in refs}
-        for r in refs:
-            seen.setdefault(r, now_iso)
-        if seen != self._ssen_first_seen:
-            self._ssen_first_seen = seen
-            self._save_json("ssen_first_seen.json", seen)
         self.set_state("sensor.gridlock_ssen_local_outages",
                        state=str(self.ssen_state["local"]),
                        attributes={"friendly_name": "SSEN Outages (local)",
@@ -3715,26 +3701,13 @@ class GridLock(hass.Hass):
                    for i in range(n_slots))
 
     def _storm_faults(self):
-        """The SSEN faults worth preparing for: a planned interruption, or
-        an unplanned fault first seen under STORM_FAULT_FRESH_HOURS ago.
-        An unplanned fault that has been open longer while this house kept
-        its power isn't on this supply -- one open since the evening before
-        had Storm Watch buying to 100% at the peak rate, sized to the 27 h
-        until SSEN expected to fix someone else's cable."""
-        out = []
-        now = self.get_now()
-        for f in self.ssen_state.get("faults", []):
-            if f.get("type") == "PSI":
-                out.append(f)
-                continue
-            first = (getattr(self, "_ssen_first_seen", {}) or {}).get(f.get("ref"))
-            try:
-                age_h = (now - self._iso(first)).total_seconds() / 3600.0 if first else 0.0
-            except (ValueError, TypeError):
-                age_h = 0.0
-            if age_h < STORM_FAULT_FRESH_HOURS:
-                out.append(f)
-        return out
+        """The SSEN faults worth preparing for: planned interruptions only.
+        An unplanned fault on this supply has already cut the power (the
+        Sigen backs up the house, off-grid handling takes over), so one
+        that shows up while the grid is still on is on someone else's
+        cable. Counting those had Storm Watch buying at the peak rate for
+        a fault down the road (14-12-2026, and once for a 27 h repair)."""
+        return [f for f in self.ssen_state.get("faults", []) if f.get("type") == "PSI"]
 
     def storm_active(self):
         if self.get_state("input_boolean.gridlock_storm_watch") == "on":

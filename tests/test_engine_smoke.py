@@ -1279,7 +1279,10 @@ def test_night_setback_dips_overnight_and_is_warm_again_by_six(engine):
     assert six["target"] == 20.0 and six["temp"] >= 19.8 - 0.05, six   # warm again by 06:00
 
 
-def test_an_old_unplanned_fault_doesnt_trigger_storm_watch(engine):
+def test_only_planned_ssen_interruptions_trigger_storm_watch(engine):
+    """An unplanned fault while the grid is still on is someone else's cable:
+    on 14-12-2026 one blipped out of SSEN's feed and back, looked new, and
+    had Storm Watch charging at 10 kW on the peak rate."""
     g, _ = engine
     from datetime import timedelta
     now = g.get_now()
@@ -1287,13 +1290,9 @@ def test_an_old_unplanned_fault_doesnt_trigger_storm_watch(engine):
     g.ssen_state = {"local": 1, "planned": 0, "severe": False, "faults": [fault]}
     g.storm_sources = []                                     # no weather alerts in the fake
     g.ssen_postcode = "GU7 2"
-    g._ssen_first_seen = {"UF1": (now - timedelta(hours=20)).isoformat()}
-    assert g.storm_active() is None                         # open 20 h, we kept power: not ours
-    g._ssen_first_seen = {"UF1": (now - timedelta(minutes=30)).isoformat()}
-    assert g.storm_active()                                  # fresh: prepare
-    g._ssen_first_seen = {"UF1": (now - timedelta(hours=20)).isoformat()}
+    assert g.storm_active() is None                          # unplanned, still on grid: not ours
     g.ssen_state["faults"] = [dict(fault, type="PSI")]
-    assert g.storm_active()                                  # planned interruptions always count
+    assert g.storm_active()                                  # planned interruptions count
 
 
 def test_dispatch_the_car_stopped_drawing_in_is_priced_at_peak(engine):
