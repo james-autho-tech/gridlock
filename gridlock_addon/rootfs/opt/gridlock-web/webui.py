@@ -1297,6 +1297,12 @@ PAGE = r"""<!doctype html>
   .gw-alert-dot { width:8px; height:8px; background:var(--amber); flex:none; }
   .gw-alert table { margin-top:10px; }
   .gw-folds { margin-top:20px; }
+  .flow-grid { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); border-top:1px solid var(--line); margin-top:8px; }
+  .flow-cell { padding:10px 8px; border-bottom:1px solid var(--line); border-right:1px solid var(--line); }
+  .flow-cell:nth-child(3n) { border-right:0; }
+  .flow-cell .lbl { font-size:12px; color:var(--dim); }
+  .flow-cell .lbl i { display:inline-block; width:8px; height:8px; margin-right:6px; vertical-align:0; }
+  .flow-cell .val { font-size:18px; margin-top:2px; }
   .cop-top { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
   .cop-headline { font-size:19px; line-height:1.45; margin:10px 0 16px; color:var(--ink); }
   .cop-headline b { font-weight:600; }
@@ -2720,17 +2726,37 @@ function renderFlow(f, bypassActive, house, d) {
   const cheapAt = cheapI <= 0 ? 'now' : `from ${String(rowsP[cheapI].slot).split(' ').pop()}`;
   const pence = (v) => v === null || v === undefined || !Number.isFinite(Number(v)) ? '-' : `${Number(v).toFixed(1)}p`;
   const nowP = d ? Number(d.import_p) : null;
-  const signRow = (y, lbl, val, c, sub) => `<text x="12" y="${y + 30}" font-size="21" fill="#D9D3C9" letter-spacing="2">${lbl}</text>
-    <text x="150" y="${y + 92}" text-anchor="end" font-size="60" font-weight="500" fill="${c}">${val}</text>
-    ${sub ? `<text x="150" y="${y + 118}" text-anchor="end" font-size="18" fill="#A39D93">${esc(sub)}</text>` : ''}`;
-  const sign = d ? onFace('sign', 160, 395,
-    signRow(8, 'NOW', pence(nowP), '#F08A3C', '') + signRow(138, 'CHEAP', pence(cheapP), '#A5C48F', cheapAt) + signRow(268, 'EXPORT', pence(d.export_p), '#EEEAE3', '')) : '';
+  // The sign's face is 236 x 510 (cm in the scene).
+  const signRow = (y, lbl, val, c, sub) => `<text x="16" y="${y + 40}" font-size="32" fill="#D9D3C9" letter-spacing="3">${lbl}</text>
+    <text x="222" y="${y + 122}" text-anchor="end" font-size="86" font-weight="500" fill="${c}">${val}</text>
+    ${sub ? `<text x="222" y="${y + 156}" text-anchor="end" font-size="28" fill="#A39D93">${esc(sub)}</text>` : ''}`;
+  const sign = d ? onFace('sign', 236, 510,
+    signRow(6, 'NOW', pence(nowP), '#F08A3C', '') + signRow(172, 'CHEAP', pence(cheapP), '#A5C48F', cheapAt) + signRow(338, 'EXPORT', pence(d.export_p), '#EEEAE3', '')) : '';
   const evKw = num(f.ev_kw), perHour = Number.isFinite(nowP) ? evKw * nowP / 100 : null;
   const pump = onFace('pump', 40, 50, on.car
     ? `<text x="20" y="20" text-anchor="middle" font-size="12" fill="#8FB8DE">${evKw.toFixed(1)} kW</text><text x="20" y="36" text-anchor="middle" font-size="9" fill="#D9D3C9">${perHour === null ? '' : '£' + perHour.toFixed(2) + '/h'}</text>`
     : `<text x="20" y="21" text-anchor="middle" font-size="9" fill="#D9D3C9" letter-spacing="1">READY</text><text x="20" y="35" text-anchor="middle" font-size="8" fill="#A5C48F">${esc(cheapAt === 'now' ? 'cheap now' : cheapAt.replace('from ', ''))}</text>`);
-  // Crop to the house and its figures.
+  // On a phone the floating figures would shrink to nothing: the picture is
+  // cropped to the station itself and the figures go in a grid below it.
+  const phone = window.innerWidth < 700;
   const bb = house.bbox || [0, 0, IW, IH];
+  if (phone) {
+    const dots = items.map((it) => { const [ax, ay] = at(A[it.k]); return `<circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="${on[it.k] ? 11 : 9}" fill="${col[it.k]}" stroke="#141311" stroke-width="3" opacity="${on[it.k] ? 1 : 0.6}"/>`; }).join('');
+    // Tight round the station itself: the pole and the price sign sit far
+    // out at the sides, and the figures and the price tiles below say what
+    // they would.
+    const pts = [...items.filter((it) => it.k !== 'grid').map((it) => at(A[it.k])), ...((house.faces || {}).pump || []).map(at)];
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const x0 = Math.max(bb[0], Math.min(...xs) - 200), x1 = Math.min(bb[2], Math.max(...xs) + 230);
+    const y0 = Math.max(bb[1], Math.min(...ys) - 50), y1 = Math.min(bb[3], Math.max(...ys) + 170);
+    const vbP = [x0, y0, x1 - x0, y1 - y0].map((v) => v.toFixed(0)).join(' ');
+    const cells = items.map((it) => `<div class="flow-cell"><div class="lbl"><i style="background:${col[it.k]}"></i>${esc(it.cap)}</div><div class="val num" style="color:${on[it.k] ? 'var(--ink)' : 'var(--dim)'}">${it.val}</div>${it.sub ? `<div class="lbl" style="color:${on[it.k] ? col[it.k] : 'var(--dim)'}">${esc(it.sub)}</div>` : ''}</div>`).join('');
+    return `<div class="flow-wrap"><svg class="flow-svg" viewBox="${vbP}" role="img" aria-label="Where the power is coming from and going to right now, drawn as a forecourt">
+      <defs><filter id="flowGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+      <image href="assets/house.webp?v=${house.v}" x="0" y="${TOPBAND}" width="${IW}" height="${IH}"/>
+      ${sign}${pump}${wireEls}${dots}</svg></div>
+      <div class="flow-grid">${cells}</div>${f.ev_protected ? '<div style="text-align:center;color:var(--violet);font-size:13px;margin-top:8px">EV/PV Bypass: battery locked while the car charges</div>' : ''}`;
+  }
   const ext = [bb[0], bb[1] + TOPBAND, bb[2], bb[3] + TOPBAND];
   for (const b of boxes) { ext[0] = Math.min(ext[0], b[0]); ext[1] = Math.min(ext[1], b[1]); ext[2] = Math.max(ext[2], b[2]); ext[3] = Math.max(ext[3], b[3]); }
   const PAD = 24, vb = [ext[0] - PAD, ext[1] - PAD, ext[2] - ext[0] + 2 * PAD, ext[3] - ext[1] + 2 * PAD].map((v) => v.toFixed(0)).join(' ');

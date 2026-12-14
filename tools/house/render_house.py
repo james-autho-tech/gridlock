@@ -276,10 +276,19 @@ for wx in (CX - 0.88, CX + 0.88):
         bpy.context.object.data.materials.append(M["tyre"])
 
 # The price sign at the roadside, left.
-SX, SY = 10.7, -5.6
-box("sign_base", SX - 0.9, SX + 0.9, SY - 0.25, SY + 0.25, 0.0, 0.4, M["kerb"])
-box("sign_body", SX - 0.9, SX + 0.9, SY - 0.18, SY + 0.18, 0.4, 5.2, M["gutter"], bevel=0.03)
-box("sign_head", SX - 0.9, SX + 0.9, SY - 0.2, SY + 0.2, 4.6, 5.2, M["fascia"], bevel=0.02)
+# Built facing the road, then turned towards the viewer so it reads.
+SX, SY, SW, SROT = 9.9, -5.3, 1.3, math.radians(-45)
+sign_parts = [
+    box("sign_base", SX - SW, SX + SW, SY - 0.25, SY + 0.25, 0.0, 0.4, M["kerb"]),
+    box("sign_body", SX - SW, SX + SW, SY - 0.18, SY + 0.18, 0.4, 6.5, M["gutter"], bevel=0.03),
+    box("sign_head", SX - SW, SX + SW, SY - 0.2, SY + 0.2, 5.8, 6.5, M["fascia"], bevel=0.02),
+]
+
+
+def turned(p):
+    """A point of the sign, turned with it about its own centre."""
+    x, y = p[0] - SX, p[1] - SY
+    return (SX + x * math.cos(SROT) - y * math.sin(SROT), SY + x * math.sin(SROT) + y * math.cos(SROT), p[2])
 
 
 def sign_text(body_, x, z, size, material, align="LEFT"):
@@ -289,7 +298,16 @@ def sign_text(body_, x, z, size, material, align="LEFT"):
     t.data.materials.append(material)
 
 
-sign_text("GRIDLOCK", SX, 4.75, 0.3, M["sign_text"], "CENTER")
+sign_text("GRIDLOCK", SX, 5.98, 0.42, M["sign_text"], "CENTER")
+sign_parts.append(bpy.context.object)
+pivot = bpy.data.objects.new("sign_pivot", None)
+scene.collection.objects.link(pivot)
+pivot.location = (SX, SY, 0)
+bpy.context.view_layer.update()
+for o in sign_parts:
+    o.parent = pivot
+    o.matrix_parent_inverse = pivot.matrix_world.inverted()
+pivot.rotation_euler = (0, 0, SROT)
 
 # The grid pole, back right, its cable to the shop's meter.
 POLE = Vector((-11.8, 6.5, 0))
@@ -320,7 +338,6 @@ light("SUN", (0, 0, 20), 0.3, (0.6, 0.7, 1.0), rot=(math.radians(55), 0, math.ra
 light("AREA", (-8, -16, 12), 700, (0.75, 0.82, 1.0), size=12, rot=(math.radians(55), 0, math.radians(-25)))
 light("AREA", (0, -1.0, CZ - 0.1), 2000, (0.92, 0.96, 1.0), size=9.0)           # canopy downlights
 light("AREA", (-0.6, 2.5, 1.6), 400, (1.0, 0.8, 0.55), size=6, rot=(math.radians(-90), 0, 0))  # shop window spill
-light("AREA", (SX, SY - 1.0, 3.0), 40, (0.94, 0.6, 0.3), size=1.5, rot=(math.radians(90), 0, 0))  # sign glow
 
 cam_d = bpy.data.cameras.new("cam")
 cam_d.lens = 33
@@ -388,7 +405,7 @@ labels = {
     "heatpump": (-12.0, 11.5, 0.0),
 }
 faces = {
-    "sign": [(SX - 0.8, SY - 0.19, 4.5), (SX + 0.8, SY - 0.19, 4.5), (SX - 0.8, SY - 0.19, 0.55)],
+    "sign": [turned((SX - SW + 0.12, SY - 0.19, 5.7)), turned((SX + SW - 0.12, SY - 0.19, 5.7)), turned((SX - SW + 0.12, SY - 0.19, 0.6))],
     "pump": [(PL - 0.2, -1.385, 1.6), (PL + 0.2, -1.385, 1.6), (PL - 0.2, -1.385, 1.1)],
 }
 data = {"width": W, "height": H,

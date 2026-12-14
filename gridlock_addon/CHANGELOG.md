@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.98.1 - 2026-12-14
+
+### Overview
+- Price sign bigger and turned to face you, numbers readable
+- Phones: picture cropped to the station so it fills the width; the six figures in a grid under it
+
 ## 3.98.0 - 2026-12-14
 
 ### Overview
