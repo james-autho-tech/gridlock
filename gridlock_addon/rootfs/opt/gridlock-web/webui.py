@@ -1267,6 +1267,13 @@ PAGE = r"""<!doctype html>
   .gw-mark { position:absolute; top:2px; transform:translateX(-50%); font-size:13px; white-space:nowrap; }
   .gw-ticks { display:flex; justify-content:space-between; font-size:12px; color:var(--dim); border-top:1px solid var(--line); padding-top:6px; }
   .gw-hdr-gap { width:22px; }
+  .gw-past { opacity:.5; }
+  .gw-now { position:absolute; top:-4px; bottom:-4px; width:2px; background:var(--ink); z-index:2; }
+  .gw-split { position:relative; height:16px; }
+  .gw-split span { position:absolute; top:0; white-space:nowrap; }
+  .gw-track-thin { height:18px; }
+  .gw-ticks-abs { position:relative; height:24px; display:block; }
+  .gw-ticks-abs span { position:absolute; top:0; }
   .gw-track-note { position:absolute; right:8px; top:50%; transform:translateY(-50%); }
   .gw-hp { margin-top:24px; padding-top:20px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:10px; }
   .gw-lane { position:relative; height:18px; background:var(--panel); }
@@ -2203,13 +2210,46 @@ function gwRuns(plan, test) {
 function gwHhmm(x) {
   return new Date(x).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
+// What the unit actually did, from the diagnostics' on/off sessions:
+// [{s, e}] in ms. House heating is compressor time minus hot water time.
+function gwPastRuns(d, from, to) {
+  const sessions = ((d.heatpump_diagnostics || {}).sessions) || {};
+  const pick = (re) => {
+    const e = Object.keys(sessions).find(k => re.test(k));
+    if (!e) return [];
+    return sessions[e].filter(sg => /^on$/i.test(String(sg.state))).map(sg => ({
+      s: Math.max(new Date(sg.start).getTime(), from),
+      e: Math.min(sg.end ? new Date(sg.end).getTime() : to, to),
+    })).filter(r => r.e > r.s);
+  };
+  const comp = pick(/compressor_running$/);
+  const dhw = pick(/power_dhw_t5s$/);
+  const tbh = pick(/electric_heater_tbh$/);
+  const heat = [];
+  comp.forEach(c => {
+    let parts = [c];
+    dhw.forEach(h => {
+      parts = parts.flatMap(p => (h.e <= p.s || h.s >= p.e) ? [p]
+        : [{ s: p.s, e: h.s }, { s: h.e, e: p.e }].filter(q => q.e - q.s > 60000));
+    });
+    heat.push(...parts);
+  });
+  return { heat, dhw, tbh, known: Object.keys(sessions).length > 0 };
+}
 function renderHeatSchedule(z, d) {
   const f = z.flow, plan = f.plan, n = plan.length;
   const slotMs = n > 1 ? (new Date(plan[1].x) - new Date(plan[0].x)) : 1800000;
-  const endTime = (i) => i < n ? gwHhmm(plan[i].x) : gwHhmm(new Date(new Date(plan[n - 1].x).getTime() + slotMs));
+  const t0 = new Date(plan[0].x).getTime();
+  const tEnd = t0 + n * slotMs;
+  const now = Math.min(Math.max(Date.now(), t0), tEnd);
+  const from = now - 24 * 3600 * 1000;
+  const span = tEnd - from;
+  const at = (t) => `${((t - from) / span * 100).toFixed(3)}%`;
+  const wid = (a, b) => `${(Math.max(b - a, 0) / span * 100).toFixed(3)}%`;
+  const slotT = (i) => t0 + i * slotMs;
+  const endTime = (i) => gwHhmm(new Date(slotT(i)).toISOString());
   const cheapP = Number(d.cheap_rate_p) || 10;
   const isCheap = (p) => Number(p.price) <= cheapP;
-  const pct = (i) => `${(i / n * 100).toFixed(2)}%`;
   const n1 = (v, dp = 1) => Number(v).toFixed(dp);
   const heatRuns = gwRuns(plan, p => Number(p.heat_kwh) > 0.001).map(r => {
     const slots = plan.slice(r.start, r.end);
@@ -2235,7 +2275,7 @@ function renderHeatSchedule(z, d) {
   else {
     const parts = [plural(heatRuns.length, 'heating run').replace(/^./, c => c.toUpperCase())];
     if (hwRuns.length) parts.push(plural(hwRuns.length, 'hot water run').toLowerCase());
-    headline = `${parts.join(' and ')}, ${cheapHeat >= totalHeat * 0.75 ? 'mostly on the night rate' : cheapHeat > 0 ? 'partly on the night rate' : 'none on the night rate'}.`;
+    headline = `Next 24 hours: ${parts.join(' and ').toLowerCase()}, ${cheapHeat >= totalHeat * 0.75 ? 'mostly on the night rate' : cheapHeat > 0 ? 'partly on the night rate' : 'none on the night rate'}.`;
   }
   const saved = Number(z.predicted_cost_today_baseline) - Number(z.predicted_cost_today);
   const fig = (lbl, val, color) => `<div class="gw-fig"><div class="lbl">${lbl}</div><div class="val num"${color ? ` style="color:${color}"` : ''}>${val}</div></div>`;
@@ -2246,7 +2286,11 @@ function renderHeatSchedule(z, d) {
     ${Number.isFinite(saved) && saved > 0.005 ? fig('Saved vs holding the target', `£${n1(saved, 2)}`, 'var(--green)') : ''}
     ${fig('Room', `${n1(Math.min(...temps))} to ${n1(Math.max(...temps))} °C`)}
   </div>`;
-  const block = (r, bg, title, sub) => `<div class="gw-block" style="left:${pct(r.start)};width:${pct(r.end - r.start)};background:${bg}" title="${esc(title)}${sub ? ', ' + esc(sub) : ''}"><div class="num">${esc(title)}</div>${sub ? `<div>${esc(sub)}</div>` : ''}</div>`;
+  // Labels only where the block is wide enough to hold them.
+  const block = (a, b, bg, title, sub, past) => {
+    const roomy = !past && (b - a) / span > 0.06;
+    return `<div class="gw-block${past ? ' gw-past' : ''}" style="left:${at(a)};width:${wid(a, b)};background:${bg}" title="${esc(title)}${sub ? ', ' + esc(sub) : ''}">${roomy ? `<div class="num">${esc(title)}</div>${sub ? `<div>${esc(sub)}</div>` : ''}` : ''}</div>`;
+  };
   const hws = d.hot_water_settings || {};
   const hwSub = hws.night_target ? `Tank to ${n1(hws.night_target, 0)} °C` : 'Hot water';
   const tz = (d.thermal_zones || []).find(x => x.dhw);
@@ -2259,25 +2303,63 @@ function renderHeatSchedule(z, d) {
     else if (lgx.last_done) {
       const ago = Math.floor((Date.now() - new Date(lgx.last_done).getTime()) / 86400000);
       const due = lgx.next_due ? new Date(lgx.next_due).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('/', '-') : '';
-      lgNote = `legionella done ${ago === 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`}${due ? `, next ${due}` : ''}${lgx.last_failed ? ', last attempt didn’t finish' : ''}`;
+      lgNote = `legionella done ${ago === 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`}${due ? `, next ${due}` : ''}`;
     }
   }
-  const priceRow = priceRuns.map(r => `<div class="gw-price" style="left:${pct(r.start)};width:${pct(r.end - r.start)};background:${r.cheap ? 'var(--cyan)' : 'var(--amber)'}"><span class="num">${n1(r.price, 1)}p${r.cheap ? `, ${endTime(r.start)} to ${endTime(r.end)}` : ''}</span></div>`).join('');
+  // Past 24 h price: a fixed time-of-use tariff repeats daily, so yesterday's
+  // price is the plan's price at the same clock time; a tariff with more
+  // than a handful of different prices (Agile) isn't guessed at.
+  const distinct = new Set(plan.map(p => Number(p.price).toFixed(2))).size;
+  const DAY = 24 * 3600 * 1000;
+  const priceAt = (t) => {
+    if (n * slotMs < DAY) return null;
+    const i = Math.floor(((((t - t0) % DAY) + DAY) % DAY) / slotMs);
+    return i >= 0 && i < n ? plan[i] : null;
+  };
+  const pastPrice = [];
+  if (distinct <= 4) {
+    for (let t = Math.floor(from / slotMs) * slotMs; t < now; t += slotMs) {
+      const p = priceAt(t);
+      if (!p) continue;
+      const c = isCheap(p), last = pastPrice[pastPrice.length - 1];
+      if (last && last.cheap === c && last.e >= t) last.e = Math.min(t + slotMs, now);
+      else pastPrice.push({ s: Math.max(t, from), e: Math.min(t + slotMs, now), cheap: c });
+    }
+  }
+  const cheapAt = (t) => { const p = priceAt(t); return p ? isCheap(p) : null; };
+  const priceRow = pastPrice.map(r => `<div class="gw-price gw-past" style="left:${at(r.s)};width:${wid(r.s, r.e)};background:${r.cheap ? 'var(--cyan)' : 'var(--amber)'}"></div>`).join('')
+    + priceRuns.map(r => `<div class="gw-price" style="left:${at(Math.max(slotT(r.start), now))};width:${wid(Math.max(slotT(r.start), now), slotT(r.end))};background:${r.cheap ? 'var(--cyan)' : 'var(--amber)'}">${(slotT(r.end) - slotT(r.start)) / span > 0.05 ? `<span class="num">${n1(r.price, 1)}p${r.cheap ? `, ${endTime(r.start)} to ${endTime(r.end)}` : ''}</span>` : ''}</div>`).join('');
+  const past = gwPastRuns(d, from, now);
+  const pastColor = (r) => { const c = cheapAt((r.s + r.e) / 2); return c === null ? 'var(--dim)' : c ? 'var(--cyan)' : 'var(--amber)'; };
+  const hm = (t) => gwHhmm(new Date(t).toISOString());
+  const pastHeat = past.heat.map(r => block(r.s, r.e, pastColor(r), `Ran ${hm(r.s)} to ${hm(r.e)}`, '', true)).join('');
+  const pastHw = past.dhw.map(r => block(r.s, r.e, 'var(--violet)', `Hot water ${hm(r.s)} to ${hm(r.e)}`, '', true)).join('');
+  const pastTbh = past.tbh.map(r => `<div class="gw-block" style="left:${at(r.s)};width:max(3px, ${wid(r.s, r.e)});background:var(--red)" title="Immersion ${esc(hm(r.s))} to ${esc(hm(r.e))}"></div>`).join('');
   const iMax = temps.indexOf(Math.max(...temps));
   const marks = [...new Set([0, iMax, Math.round((iMax + n - 1) / 2), n - 1])].sort((a, b) => a - b)
-    .map(i => `<div class="num gw-mark" style="left:${pct(i + 0.5)}">${n1(temps[i])}°</div>`).join('');
+    .map(i => `<div class="num gw-mark" style="left:${at(slotT(i) + slotMs / 2)}">${n1(temps[i])}°</div>`).join('');
+  const H = 3600 * 1000;
   const ticks = [];
-  for (let i = 0; i <= n; i += 6) ticks.push(`<span>${endTime(i)}</span>`);
+  for (let t = Math.ceil(from / H) * H; t <= tEnd; t += H) {
+    const dt = new Date(t);
+    if (dt.getHours() % 6) continue;
+    const x = (t - from) / span * 100;
+    const lbl = dt.getHours() === 0 ? dt.toLocaleDateString('en-GB', { weekday: 'short' }) : hm(t);
+    ticks.push(`<span style="left:${x.toFixed(2)}%;${x > 96 ? 'transform:translateX(-100%)' : x > 2 ? 'transform:translateX(-50%)' : ''}">${lbl}</span>`);
+  }
+  const nowLine = `<div class="gw-now" style="left:${at(now)}"></div>`;
   return `
     <div class="gw-sched">
       <div class="gw-head">${esc(headline)}</div>
       ${figures}
       <div class="gw-grid">
-        <div class="lbl">Price</div><div class="gw-track gw-track-price">${priceRow}</div>
-        <div class="gw-row-l">House heating</div><div class="gw-track">${heatRuns.map(r => block(r, r.cheap ? 'var(--cyan)' : 'var(--amber)', r.label, r.what)).join('') || '<div class="lbl" style="padding:18px 8px">nothing planned</div>'}</div>
-        <div class="gw-row-l">Hot water${tankNow}</div><div class="gw-track">${hwRuns.map(r => block(r, 'var(--violet)', `${endTime(r.start)} to ${endTime(r.end)}`, hwSub)).join('') || '<div class="lbl" style="padding:18px 8px">no run planned</div>'}${lgNote ? `<div class="lbl gw-track-note">${esc(lgNote)}</div>` : ''}</div>
+        <div></div><div class="gw-split"><span class="lbl" style="left:0">Last 24 hours, what it did</span><span class="lbl" style="left:${at(now)};padding-left:8px">Now, then the plan</span></div>
+        <div class="lbl">Price</div><div class="gw-track gw-track-price">${priceRow}${nowLine}</div>
+        <div class="gw-row-l">House heating</div><div class="gw-track">${pastHeat}${heatRuns.map(r => block(Math.max(slotT(r.start), now), slotT(r.end), r.cheap ? 'var(--cyan)' : 'var(--amber)', r.label, r.what)).join('')}${heatRuns.length ? '' : `<div class="lbl" style="position:absolute;left:${at(now)};padding:18px 8px">nothing planned</div>`}${nowLine}</div>
+        <div class="gw-row-l">Hot water${tankNow}</div><div class="gw-track">${pastHw}${hwRuns.map(r => block(Math.max(slotT(r.start), now), slotT(r.end), 'var(--violet)', `${endTime(r.start)} to ${endTime(r.end)}`, hwSub)).join('')}${hwRuns.length ? '' : `<div class="lbl" style="position:absolute;left:${at(now)};padding:18px 8px">no run planned</div>`}${lgNote ? `<div class="lbl gw-track-note">${esc(lgNote)}</div>` : ''}${nowLine}</div>
+        ${past.tbh.length ? `<div class="gw-row-l">Immersion</div><div class="gw-track gw-track-thin">${pastTbh}${nowLine}</div>` : ''}
         <div class="lbl">Room, expected</div><div class="gw-marks">${marks}</div>
-        <div></div><div class="num gw-ticks">${ticks.join('')}</div>
+        <div></div><div class="num gw-ticks gw-ticks-abs">${ticks.join('')}</div>
       </div>
     </div>`;
 }
@@ -4083,33 +4165,6 @@ function renderHeatpumpSummary(d) {
     ${cop ? fig(cop[0], n1(cop[1], 2), 'var(--green)') : ''}
     ${fig(hasFault ? 'Fault' : 'Defrost, faults', hasFault ? esc(faultCode) : defrost ? 'Defrosting' : 'None', hasFault ? 'var(--red)' : defrost ? 'var(--amber)' : 'var(--green)', hasFault ? (faultText || '') : '')}
   </div>`;
-  // Last 24 hours, three lanes on one shared axis.
-  const end = Date.now(), start = end - 24 * 3600 * 1000;
-  const pos = t => Math.max(0, Math.min(100, (t - start) / (end - start) * 100));
-  const lane = (label, re, onRe, color) => {
-    const e = Object.keys(sessions).find(k => re.test(k));
-    if (!e) return '';
-    const segs = sessions[e].filter(sg => onRe.test(String(sg.state))).map(sg => {
-      const a = pos(new Date(sg.start).getTime()), z2 = pos(sg.end ? new Date(sg.end).getTime() : end);
-      const w = Math.max(z2 - a, 0.25);
-      return `<div style="position:absolute;left:${a.toFixed(2)}%;width:${w.toFixed(2)}%;top:0;bottom:0;background:${color}" title="${esc(label)}: ${esc(gwHhmm(sg.start))} to ${sg.end ? esc(gwHhmm(sg.end)) : 'now'}"></div>`;
-    }).join('');
-    return `<div class="gw-row-l">${label}</div><div class="gw-lane">${segs}</div>`;
-  };
-  const lanes = [
-    lane('Compressor', /compressor_running$/, /^on$/i, 'var(--green)'),
-    lane('Hot water', /power_dhw_t5s$/, /^on$/i, 'var(--violet)'),
-    lane('Immersion', /electric_heater_tbh$/, /^on$/i, 'var(--red)'),
-  ].join('');
-  const ticks = [];
-  const H = 3600 * 1000;
-  for (let t = Math.ceil(start / H) * H; t <= end; t += H) {
-    if (new Date(t).getHours() % 4) continue;
-    const at = pos(t);
-    ticks.push(`<span style="position:absolute;left:${at.toFixed(2)}%;${at > 94 ? 'transform:translateX(-100%)' : at > 3 ? 'transform:translateX(-50%)' : ''}">${gwHhmm(new Date(t).toISOString())}</span>`);
-  }
-  const timeline = lanes ? `<div class="lbl" style="margin:14px 0 6px">Last 24 hours</div>
-    <div class="gw-grid gw-grid-24">${lanes}<div></div><div class="num lbl" style="position:relative;height:16px">${ticks.join('')}</div></div>` : '';
   // Changes something other than GridLock made, last 7 days.
   const week = Date.now() - 7 * 86400000;
   const ev = (diag.external_events || []).filter(e => new Date(e.ts).getTime() >= week);
@@ -4130,7 +4185,7 @@ function renderHeatpumpSummary(d) {
       <span class="lbl">last ${esc(when(last.ts))}${last.value !== null && last.value !== undefined ? `, to ${esc(String(last.value))}` : ''}${vals.length > 1 ? ` (${vals.map(String).join(', ')} seen)` : ''}. Show the list</span></span></summary>
       <table class="gw-model"><tbody>${rows}</tbody></table></details>`;
   }
-  return `<div class="gw-hp"><div class="gl-h" style="font-size:15px">Heat pump</div>${figs}${timeline}${alert}</div>`;
+  return `<div class="gw-hp"><div class="gl-h" style="font-size:15px">Heat pump</div>${figs}${alert}</div>`;
 }
 // Shared tick-label row for the flex `.gl-bars` charts - one column per
 // bar so labels line up with renderLoadProfileChart/renderCarbonChart's

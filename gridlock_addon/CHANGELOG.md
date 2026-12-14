@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.94.5 - 2026-12-14
+
+### GridWarm
+- Schedule now runs from 24 hours ago to 24 hours ahead: what the heat pump did (house heating, hot water, immersion, faded) left of a "now" line, the plan right of it
+- Past prices drawn from the tariff's daily pattern (fixed time-of-use tariffs only)
+- Separate "last 24 hours" bars under the heat pump removed
+
 ## 3.94.4 - 2026-12-14
 
 ### GridWarm
