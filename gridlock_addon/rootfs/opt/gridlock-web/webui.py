@@ -1185,13 +1185,14 @@ PAGE = r"""<!doctype html>
   /* Overview figures: one compact strip, each tile only as wide as it needs. */
   .gl-strip { display:flex; flex-wrap:wrap; margin-top:18px; border-top:1px solid var(--line);
               border-bottom:1px solid var(--line); }
-  .gl-strip .gl-tile { flex:0 1 auto; min-width:120px; padding:10px 22px 10px 16px; border-left:0;
+  .gl-strip .gl-tile { flex:1 1 auto; min-width:120px; padding:10px 22px 10px 16px; border-left:0;
                        border-right:1px solid var(--line); }
+  .gl-strip .gl-tile:last-child { border-right:0; }
   .gl-strip .gl-tile .lbl { font-size:12px; margin-bottom:2px; }
   .gl-strip .gl-tile .val { font-size:18px; }
   .gl-strip .gl-tile .val[style*="font-size:16px"] { font-size:14px !important; padding-top:3px; }
   .gl-strip .gl-spark { width:96px; height:16px; margin-top:4px; }
-  .gl-strip .gl-tile-car { width:260px; flex:0 1 260px; }
+  .gl-strip .gl-tile-car { flex:2 1 260px; }
   .gl-strip .gl-tile-car > div:not(.lbl):not(.val), .gl-strip .gl-tile-car label { font-size:12px !important; }
   .flow-svg { max-width:1100px; }
   .gl, .gl-wrap { background:none; border:0; border-top:1px solid var(--line); border-radius:0;
@@ -1244,6 +1245,37 @@ PAGE = r"""<!doctype html>
   .gl-log-row.is-warn { border-radius:0; }
   .gl-legend-dot { border-radius:0; }
   details > summary { min-height:32px; }
+  /* GridWarm schedule + trust panel */
+  .gw-sched { margin-top:20px; display:flex; flex-direction:column; gap:18px; }
+  .gw-head { font-size:22px; font-weight:500; letter-spacing:-.01em; }
+  .gw-figs { display:flex; flex-wrap:wrap; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+  .gw-fig { flex:1 1 auto; padding:10px 26px 10px 16px; border-right:1px solid var(--line); }
+  .gw-fig:last-child { border-right:0; }
+  .gw-fig .lbl { font-size:12px; color:var(--dim); }
+  .gw-fig .val { font-size:19px; margin-top:2px; }
+  .gw-grid { display:grid; grid-template-columns:120px minmax(0,1fr); column-gap:16px; row-gap:10px; align-items:center; }
+  .gw-grid .lbl { font-size:12px; color:var(--dim); }
+  .gw-row-l { font-size:14px; }
+  .gw-track { position:relative; height:54px; background:var(--panel); }
+  .gw-track-price { height:26px; }
+  .gw-price { position:absolute; top:0; bottom:0; overflow:hidden; }
+  .gw-price span { position:absolute; left:8px; top:5px; font-size:12px; color:var(--bg); white-space:nowrap; }
+  .gw-block { position:absolute; top:0; bottom:0; padding:6px 8px; box-sizing:border-box; overflow:hidden; color:var(--bg); font-size:12px; }
+  .gw-block > div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .gw-block > .num { font-weight:500; }
+  .gw-marks { position:relative; height:22px; }
+  .gw-mark { position:absolute; top:2px; transform:translateX(-50%); font-size:13px; white-space:nowrap; }
+  .gw-ticks { display:flex; justify-content:space-between; font-size:12px; color:var(--dim); border-top:1px solid var(--line); padding-top:6px; }
+  .gw-trust { display:flex; flex-wrap:wrap; gap:40px; margin-top:24px; padding-top:20px; border-top:1px solid var(--line); }
+  .gw-trust > div { flex:1 1 380px; min-width:0; }
+  .gw-verdict { border-left:2px solid var(--dim); padding:4px 0 4px 14px; display:flex; flex-direction:column; gap:4px; font-size:15px; }
+  .gw-verdict .lbl { font-size:13px; line-height:1.5; color:var(--dim); }
+  .gw-verdict.bad { border-left-color:var(--red); }
+  .gw-verdict.warn { border-left-color:var(--amber); }
+  .gw-verdict.good { border-left-color:var(--green); }
+  table.gw-model { width:100%; border-collapse:collapse; font-size:14px; }
+  table.gw-model th { font-weight:400; font-size:12px; color:var(--dim); text-align:left; padding:6px 12px 6px 0; border-bottom:1px solid var(--line); }
+  table.gw-model td { padding:10px 12px 10px 0; border-bottom:1px solid #22201C; }
 </style>
 </head>
 <body>
@@ -2122,63 +2154,133 @@ function renderHouseHero(d) {
     </div>
     ${c.blocked && c.blocked.length ? `<div class="gl-sub" style="color:var(--amber);margin-top:4px">${esc(c.blocked.join(' · '))}</div>` : ''}
     <div class="gl-hero">${roomTile}${targetTile}${flowTile}${hpTile}${planTile}</div>
-    ${f && f.plan && f.plan.length ? `<div style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Next 24 hours, planned heat per half-hour, room temperature against target</div>${renderHeatPlanChart(z, d)}</div>` : ''}
-    ${learned}`;
+    ${f && f.plan && f.plan.length ? renderHeatSchedule(z, d) + renderPlanTrust(z, d) : learned}`;
 }
-function renderHeatPlanChart(z, d) {
-  const plan = z.flow.plan;
-  const n = plan.length;
-  const H = 160;
-  const temps = plan.flatMap(p => [p.temp, p.target, p.external]);
-  if (z.current_temp !== null && z.current_temp !== undefined) temps.push(Number(z.current_temp));
-  const s = d.space_heating_settings || {};
-  const below = Number(s.comfort_below || 0), above = Number(s.comfort_above || 0);
-  const lo = Math.floor(Math.min(...temps) - Math.max(below, 0.5) - 0.5), hi = Math.ceil(Math.max(...temps) + Math.max(above, 0.5) + 0.5);
-  const y = yScale(lo, hi, H);
-  const maxKwh = Math.max(...plan.map(p => p.heat_kwh), 0.05);
-  const kwhTop = Math.ceil(maxKwh * 4) / 4;
-  const yk = yScale(0, kwhTop * 1.15, H);
-  const prices = plan.map(p => p.price);
-  const pmin = Math.min(...prices), pmax = Math.max(...prices);
-  const priceColor = p => {
-    if (pmax - pmin < 0.5) return 'var(--cyan)';
-    const t = (p - pmin) / (pmax - pmin);
-    return t < 0.34 ? 'var(--green)' : t < 0.67 ? 'var(--amber)' : 'var(--crimson)';
-  };
-  const colW = VB_W / n;
-  const bars = plan.map((p, i) => {
-    if (p.heat_kwh <= 0.0005) return '';
-    const top = yk(p.heat_kwh), base = yk(0);
-    return `<rect x="${(i * colW + 1).toFixed(1)}" y="${top.toFixed(1)}" width="${Math.max(1, colW - 2).toFixed(1)}" height="${(base - top).toFixed(1)}" fill="${priceColor(p.price)}" opacity="0.35"><title>${esc(hhmm(p.x))}: ${p.heat_kwh.toFixed(2)} kWh heat @ ${p.price.toFixed(1)}p${p.grid_price !== undefined && Math.abs(p.grid_price - p.price) > 0.05 ? ` (tariff ${p.grid_price.toFixed(1)}p)` : ''}, COP ${p.cop.toFixed(2)}${p.flow ? `, flow ${p.flow}°C` : ''}${p.solar_gain_w ? `, sun ${(p.solar_gain_w / 1000).toFixed(1)} kW` : ''}</title></rect>`;
-  }).join('');
-  const dhwBlocks = plan.map((p, i) => p.hot_water === 'yes'
-    ? `<rect x="${(i * colW).toFixed(1)}" y="0" width="${colW.toFixed(1)}" height="${H}" fill="var(--amber)" opacity="0.10"><title>${esc(hhmm(p.x))}: heat pump busy with the hot water</title></rect>` : '').join('');
-  const band = plan.map((p, i) => `<rect x="${(i * colW).toFixed(1)}" y="${y(p.target + above).toFixed(1)}" width="${colW.toFixed(1)}" height="${Math.max(0, y(p.target - below) - y(p.target + above)).toFixed(1)}" fill="var(--cyan)" opacity="0.07" />`).join('');
-  const tempLine = plan.map((p, i) => `${((i + 0.5) * colW).toFixed(1)},${y(p.temp).toFixed(1)}`).join(' ');
-  const targetLine = plan.map((p, i) => `${((i + 0.5) * colW).toFixed(1)},${y(p.target).toFixed(1)}`).join(' ');
-  const extLine = plan.map((p, i) => `${((i + 0.5) * colW).toFixed(1)},${y(p.external).toFixed(1)}`).join(' ');
-  const nowDot = (z.current_temp !== null && z.current_temp !== undefined)
-    ? `<circle cx="${(0.5 * colW).toFixed(1)}" cy="${y(Number(z.current_temp)).toFixed(1)}" r="3.5" fill="var(--ink)"><title>now: ${Number(z.current_temp).toFixed(1)}°C</title></circle>` : '';
-  const inner = `${dhwBlocks}${band}${bars}
-      <polyline points="${targetLine}" fill="none" stroke="var(--dim)" stroke-width="1" stroke-dasharray="4,3" />
-      <polyline points="${extLine}" fill="none" stroke="var(--violet)" stroke-width="1.5" stroke-dasharray="2,3" />
-      <polyline points="${tempLine}" fill="none" stroke="var(--cyan)" stroke-width="2" />${nowDot}`;
-  const leftTicks = niceTicks(lo, hi, 4).map(t => ({ ...t, label: `${t.label}°` }));
-  const rightTicks = [{ frac: 1 / 1.15, label: `${kwhTop.toFixed(2)} kWh` }, { frac: 0, label: '0' }];
-  const xRow = barAxisLabels(n, 4, i => hhmm(plan[i].x))
-    + `<div class="gl-bar-axis gl-chart-sub">${plan.map((p, i) => `<div class="gl-bar-axis-col">${i % 4 === 0 && p.flow ? `${p.flow}°` : ''}</div>`).join('')}</div>`;
+// GridWarm's next 24 hours as a schedule: one line on what it will do, the
+// totals, then labelled blocks on a timeline (price, heating runs, hot water
+// runs, expected room temperature). Replaced a single chart that mixed kWh
+// bars, a °C axis and five overlays.
+function gwRuns(plan, test) {
+  const runs = [];
+  plan.forEach((p, i) => {
+    if (!test(p)) return;
+    const last = runs[runs.length - 1];
+    if (last && last.end === i) last.end = i + 1;
+    else runs.push({ start: i, end: i + 1 });
+  });
+  return runs;
+}
+function gwHhmm(x) {
+  return new Date(x).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+function renderHeatSchedule(z, d) {
+  const f = z.flow, plan = f.plan, n = plan.length;
+  const slotMs = n > 1 ? (new Date(plan[1].x) - new Date(plan[0].x)) : 1800000;
+  const endTime = (i) => i < n ? gwHhmm(plan[i].x) : gwHhmm(new Date(new Date(plan[n - 1].x).getTime() + slotMs));
+  const cheapP = Number(d.cheap_rate_p) || 10;
+  const isCheap = (p) => Number(p.price) <= cheapP;
+  const pct = (i) => `${(i / n * 100).toFixed(2)}%`;
+  const n1 = (v, dp = 1) => Number(v).toFixed(dp);
+  const heatRuns = gwRuns(plan, p => Number(p.heat_kwh) > 0.001).map(r => {
+    const slots = plan.slice(r.start, r.end);
+    const kwh = slots.reduce((a, p) => a + Number(p.heat_kwh), 0);
+    const cheapKwh = slots.filter(isCheap).reduce((a, p) => a + Number(p.heat_kwh), 0);
+    const flows = slots.map(p => p.flow).filter(v => v !== null && v !== undefined);
+    const fl = flows.length ? (flows[0] === flows[flows.length - 1] ? `${flows[0]} °C flow` : `${flows[0]} to ${flows[flows.length - 1]} °C flow`) : '';
+    return { ...r, kwh, cheap: cheapKwh >= kwh / 2, label: `${endTime(r.start)} to ${endTime(r.end)}`, what: `${n1(kwh)} kWh${fl ? ', ' + fl : ''}` };
+  });
+  const hwRuns = gwRuns(plan, p => p.hot_water === 'yes');
+  const priceRuns = [];
+  plan.forEach((p, i) => {
+    const c = isCheap(p), last = priceRuns[priceRuns.length - 1];
+    if (last && last.cheap === c) last.end = i + 1;
+    else priceRuns.push({ start: i, end: i + 1, cheap: c, price: Number(p.price) });
+  });
+  const totalHeat = heatRuns.reduce((a, r) => a + r.kwh, 0);
+  const cheapHeat = heatRuns.filter(r => r.cheap).reduce((a, r) => a + r.kwh, 0);
+  const temps = plan.map(p => Number(p.temp));
+  const plural = (k, w) => `${k === 1 ? 'One' : k === 2 ? 'Two' : k === 3 ? 'Three' : k} ${w}${k === 1 ? '' : 's'}`;
+  let headline;
+  if (!heatRuns.length) headline = 'No heating planned in the next 24 hours: the house holds its band on its own.';
+  else {
+    const parts = [plural(heatRuns.length, 'heating run').replace(/^./, c => c.toUpperCase())];
+    if (hwRuns.length) parts.push(plural(hwRuns.length, 'hot water run').toLowerCase());
+    headline = `${parts.join(' and ')}, ${cheapHeat >= totalHeat * 0.75 ? 'mostly on the night rate' : cheapHeat > 0 ? 'partly on the night rate' : 'none on the night rate'}.`;
+  }
+  const saved = Number(z.predicted_cost_today_baseline) - Number(z.predicted_cost_today);
+  const fig = (lbl, val, color) => `<div class="gw-fig"><div class="lbl">${lbl}</div><div class="val num"${color ? ` style="color:${color}"` : ''}>${val}</div></div>`;
+  const figures = `<div class="gw-figs">
+    ${fig('Heat', `${n1(f.plan_heat_kwh_today)} kWh`)}
+    ${fig('Electricity', `${n1(f.plan_elec_kwh_today)} kWh`)}
+    ${fig('Cost', `£${n1(f.plan_cost_today, 2)}`, 'var(--amber)')}
+    ${Number.isFinite(saved) && saved > 0.005 ? fig('Saved vs holding the target', `£${n1(saved, 2)}`, 'var(--green)') : ''}
+    ${fig('Room', `${n1(Math.min(...temps))} to ${n1(Math.max(...temps))} °C`)}
+  </div>`;
+  const block = (r, bg, title, sub) => `<div class="gw-block" style="left:${pct(r.start)};width:${pct(r.end - r.start)};background:${bg}" title="${esc(title)}${sub ? ', ' + esc(sub) : ''}"><div class="num">${esc(title)}</div>${sub ? `<div>${esc(sub)}</div>` : ''}</div>`;
+  const hws = d.hot_water_settings || {};
+  const hwSub = hws.night_target ? `Tank to ${n1(hws.night_target, 0)} °C` : 'Hot water';
+  const priceRow = priceRuns.map(r => `<div class="gw-price" style="left:${pct(r.start)};width:${pct(r.end - r.start)};background:${r.cheap ? 'var(--cyan)' : 'var(--amber)'}"><span class="num">${n1(r.price, 1)}p${r.cheap ? `, ${endTime(r.start)} to ${endTime(r.end)}` : ''}</span></div>`).join('');
+  const iMax = temps.indexOf(Math.max(...temps));
+  const marks = [...new Set([0, iMax, Math.round((iMax + n - 1) / 2), n - 1])].sort((a, b) => a - b)
+    .map(i => `<div class="num gw-mark" style="left:${pct(i + 0.5)}">${n1(temps[i])}°</div>`).join('');
+  const ticks = [];
+  for (let i = 0; i <= n; i += 6) ticks.push(`<span>${endTime(i)}</span>`);
   return `
-    <div class="gl-combo-legend" style="margin-bottom:4px">
-      <span><span class="gl-legend-dot" style="background:var(--cyan)"></span>Room (planned)</span>
-      <span><span class="gl-legend-dot" style="background:var(--dim)"></span>Target &amp; comfort band</span>
-      <span><span class="gl-legend-dot" style="background:var(--violet)"></span>Outside (forecast)</span>
-      ${plan.some(p => p.hot_water === 'yes') ? '<span><span class="gl-legend-dot" style="background:var(--amber);opacity:.4"></span>Busy with hot water</span>' : ''}
-      <span><span class="gl-legend-dot" style="background:var(--green);opacity:.5"></span>Heat in cheap slots</span>
-      <span><span class="gl-legend-dot" style="background:var(--amber);opacity:.5"></span>mid</span>
-      <span><span class="gl-legend-dot" style="background:var(--crimson);opacity:.5"></span>expensive</span>
-      <span style="color:var(--amber)">flow setpoint under the time axis</span>
-    </div>
-    ${chartFrame(inner, H, leftTicks, rightTicks, xRow)}`;
+    <div class="gw-sched">
+      <div class="gw-head">${esc(headline)}</div>
+      ${figures}
+      <div class="gw-grid">
+        <div class="lbl">Price</div><div class="gw-track gw-track-price">${priceRow}</div>
+        <div class="gw-row-l">House heating</div><div class="gw-track">${heatRuns.map(r => block(r, r.cheap ? 'var(--cyan)' : 'var(--amber)', r.label, r.what)).join('') || '<div class="lbl" style="padding:18px 8px">nothing planned</div>'}</div>
+        <div class="gw-row-l">Hot water</div><div class="gw-track">${hwRuns.map(r => block(r, 'var(--violet)', `${endTime(r.start)} to ${endTime(r.end)}`, hwSub)).join('') || '<div class="lbl" style="padding:18px 8px">no run planned</div>'}</div>
+        <div class="lbl">Room, expected</div><div class="gw-marks">${marks}</div>
+        <div></div><div class="num gw-ticks">${ticks.join('')}</div>
+      </div>
+    </div>`;
+}
+// Can the plan be trusted? Heat it plans for the next 24 h against the heat
+// the unit's own meters say went into heating, per day, over the last week,
+// plus which model values are learned and which are still starting values.
+function renderPlanTrust(z, d) {
+  const f = z.flow;
+  const days = ((d.cop || {}).days || []).filter(x => x.ok && x.heating && Number(x.heating.heat_kwh) > 0);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const full = days.filter(x => x.date < todayIso).slice(-7);
+  const n1 = (v, dp = 1) => Number(v).toFixed(dp);
+  let verdict = '';
+  let compare = '';
+  const planned = Number(f.plan_heat_kwh_today);
+  const outsidePlan = f.plan.reduce((a, p) => a + Number(p.external), 0) / f.plan.length;
+  if (full.length >= 3 && planned >= 0) {
+    const used = full.reduce((a, x) => a + Number(x.heating.heat_kwh), 0) / full.length;
+    const outsideUsed = full.reduce((a, x) => a + Number(x.heating.outdoor ?? x.outdoor), 0) / full.length;
+    const ratio = used > 0 ? planned / used : 1;
+    const warmer = outsidePlan - outsideUsed;
+    const note = `Planned for the next 24 h: ${n1(planned)} kWh of heat, outside about ${n1(outsidePlan)} °C. The last ${full.length} days the heating put out ${n1(used, 0)} kWh a day, outside about ${n1(outsideUsed)} °C.${warmer > 1.5 ? ' Tomorrow is warmer, so some drop is expected.' : ''}`;
+    if (ratio < 0.6) verdict = `<div class="gw-verdict bad"><div>Probably not yet: it plans about ${ratio < 0.15 ? 'a tenth' : ratio < 0.4 ? `a ${ratio < 0.28 ? 'fifth' : 'third'}` : 'half'} of the heat the house has been using.</div><div class="lbl">${esc(note)}</div></div>`;
+    else if (ratio > 1.6) verdict = `<div class="gw-verdict warn"><div>It plans more heat than the house has been using.</div><div class="lbl">${esc(note)}</div></div>`;
+    else verdict = `<div class="gw-verdict good"><div>Yes: in line with what the house has been using.</div><div class="lbl">${esc(note)}</div></div>`;
+    compare = `<div class="gw-figs" style="margin-top:12px">
+      <div class="gw-fig"><div class="lbl">Planned heat, next 24 h</div><div class="val num">${n1(planned)} kWh</div></div>
+      <div class="gw-fig"><div class="lbl">Heating, per day last ${full.length} days</div><div class="val num" style="color:var(--amber)">${n1(used, 0)} kWh</div></div>
+    </div>`;
+  } else {
+    verdict = `<div class="gw-verdict"><div>Not enough metered days yet to check the plan against.</div></div>`;
+  }
+  const same = (a, b) => Math.abs(Number(a) - Number(b)) < 0.5;
+  const row = (name, val, src, ok) => `<tr><td>${name}</td><td class="num" style="text-align:right">${val}</td><td style="color:${ok ? 'var(--green)' : 'var(--red)'}">${src}</td></tr>`;
+  const obs = Number(z.thermal_learning_observations) || 0;
+  const weekCop = (z.cop_breakdown || {}).week;
+  const table = `<table class="gw-model"><thead><tr><th>Value</th><th style="text-align:right">Now</th><th>Source</th></tr></thead><tbody>
+    ${row('Thermal mass', `${Number(z.learned_thermal_mass).toLocaleString()} Wh/°C`, same(z.learned_thermal_mass, z.config_thermal_mass) ? 'Starting value, not learned yet' : 'Learned from heating runs', !same(z.learned_thermal_mass, z.config_thermal_mass))}
+    ${row('Heat loss', `${z.learned_heat_loss_degrees} °C/h/°C`, obs ? `Learned, ${obs} cool-downs` : 'Starting value, not learned yet', obs > 0)}
+    ${row('Radiators', `${Number(z.learned_emitter_w_at_dt50).toLocaleString()} W`, same(z.learned_emitter_w_at_dt50, z.config_emitter_w_at_dt50) ? 'Starting value, not learned yet' : 'Learned', !same(z.learned_emitter_w_at_dt50, z.config_emitter_w_at_dt50))}
+    ${row('COP factor', n1(z.learned_cop_eta, 2), weekCop ? "From the unit's meters" : 'Starting value', !!weekCop)}
+  </tbody></table>`;
+  return `<div class="gw-trust">
+    <div><div class="gl-h" style="font-size:15px">Can you trust this plan?</div>${verdict}${compare}</div>
+    <div><div class="gl-h" style="font-size:15px">What the plan is built on</div>${table}</div>
+  </div>`;
 }
 let zoneRenameBusy = false;
 async function renameZone(realName, currentDisplayName) {

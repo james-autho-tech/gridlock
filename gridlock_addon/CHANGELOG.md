@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.94.3 - 2026-12-14
+
+### GridWarm
+- Heating chart replaced by a schedule: price row, house heating and hot water runs as blocks, expected room temperature
+- New "Can you trust this plan?" panel: planned heat vs the last 7 days, plus which model values are learned
+
+### Dashboard look
+- Overview strip and GridWarm figures fill the whole row, no gap at the end
+
 ## 3.94.2 - 2026-12-14
 
 ### Dashboard look
