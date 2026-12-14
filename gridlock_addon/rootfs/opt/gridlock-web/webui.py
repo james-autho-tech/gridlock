@@ -1182,7 +1182,17 @@ PAGE = r"""<!doctype html>
   .tab-page { padding:28px 32px 48px; }
   .gl-grid { margin-top:18px; }
   .gl-grid + .gl-grid { margin-top:0; }
-  .gl-cars { grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); }
+  /* Overview figures: one compact strip, each tile only as wide as it needs. */
+  .gl-strip { display:flex; flex-wrap:wrap; margin-top:18px; border-top:1px solid var(--line);
+              border-bottom:1px solid var(--line); }
+  .gl-strip .gl-tile { flex:0 1 auto; min-width:120px; padding:10px 22px 10px 16px; border-left:0;
+                       border-right:1px solid var(--line); }
+  .gl-strip .gl-tile .lbl { font-size:12px; margin-bottom:2px; }
+  .gl-strip .gl-tile .val { font-size:18px; }
+  .gl-strip .gl-tile .val[style*="font-size:16px"] { font-size:14px !important; padding-top:3px; }
+  .gl-strip .gl-spark { width:96px; height:16px; margin-top:4px; }
+  .gl-strip .gl-tile-car { width:260px; flex:0 1 260px; }
+  .gl-strip .gl-tile-car > div:not(.lbl):not(.val), .gl-strip .gl-tile-car label { font-size:12px !important; }
   .flow-svg { max-width:1100px; }
   .gl, .gl-wrap { background:none; border:0; border-top:1px solid var(--line); border-radius:0;
                   padding:24px 0 8px; margin-bottom:24px; }
@@ -2575,7 +2585,7 @@ function renderEvTiles(evs, assistOn) {
     const kw = typeof v.charger_kw === 'number' && v.charger_kw > 0.05 ? ` · ${v.charger_kw.toFixed(1)} kW` : '';
     const range = typeof v.range_km === 'number' ? ` · ${Math.round(v.range_km)} km` : '';
     const bar = pct === null ? '' : `<div class="gl-soc-mini-track" style="margin-top:4px;position:relative;width:100%"><div class="gl-soc-mini-fill" style="width:${Math.max(0, Math.min(100, pct))}%"></div>${limit === null ? '' : `<div style="position:absolute;top:-2px;bottom:-2px;left:${limit}%;width:2px;background:var(--ink);opacity:.6"></div>`}</div>`;
-    return `<div class="gl-tile"><div class="lbl">${esc(v.name || 'EV')}</div>
+    return `<div class="gl-tile gl-tile-car"><div class="lbl">${esc(v.name || 'EV')}</div>
       <div class="val num" style="color:var(--cyan)">${pct === null ? '-' : Math.round(pct) + '%'}</div>${bar}
       <div style="color:var(--dim);font-size:12px;margin-top:4px">${limit === null ? '' : `limit ${Math.round(limit)}% · `}${esc(String(v.charging_state || '').toLowerCase())}${kw}${range}</div>
       ${evNeedLine(v)}${evCostLine(v)}
@@ -4348,7 +4358,7 @@ async function refresh() {
           <span class="gl-reason">${d.reason}</span>
         </div>
         ${renderFlow(d.flow, isBypass(d.state), d.house)}
-        <div class="gl-grid">
+        <div class="gl-strip">
           <div class="gl-tile"><div class="lbl">Import</div><div class="val num ${priceClass(d.import_p, d.cheap_rate_p)}">${d.import_p.toFixed(1)}p</div>${sparkline(planCol(d.plan_table, 'import_p').slice(0, 24), 'var(--amber)')}</div>
           <div class="gl-tile"><div class="lbl">Export</div><div class="val num" style="color:var(--cyan)">${d.export_p.toFixed(1)}p</div>${sparkline(planCol(d.plan_table, 'export_p').slice(0, 24), 'var(--cyan)')}</div>
           <div class="gl-tile" title="${d.net_today_calc_import === null || d.net_today_calc_import === undefined ? '' : `GridLock's own estimate (calculated, not billing data): import £${Number(d.net_today_calc_import).toFixed(2)} · export £${Number(d.net_today_calc_export).toFixed(2)}`}"><div class="lbl">Today net</div><div class="val num" style="color:${Number(d.net_today) <= 0 ? 'var(--green)' : 'var(--amber)'}">£${d.net_today}</div>${sparkline((d.daily_cost_history || []).slice(-14).map(p => p.cost), 'var(--amber)')}</div>
@@ -4357,8 +4367,6 @@ async function refresh() {
             : `<div class="val num" style="color:${Number(d.savings_week) >= 0 ? 'var(--green)' : 'var(--amber)'}">£${Number(d.savings_week).toFixed(2)}</div>`}${sparkline((d.daily_savings_history || []).slice(-14).map(p => p.saved), 'var(--green)')}</div>
           <div class="gl-tile"><div class="lbl">Plan cost 24h</div><div class="val num" style="color:${Number(d.plan_cost_24h) <= 0 ? 'var(--green)' : 'var(--amber)'}">£${Number(d.plan_cost_24h).toFixed(2)}</div>${sparkline(planCol(d.plan_table, 'total_gbp'), 'var(--cyan)')}</div>
           <div class="gl-tile"><div class="lbl">Best tariff</div><div class="val" style="font-size:16px">${d.best_tariff}</div></div>
-        </div>
-        <div class="gl-grid gl-cars">
           <div class="gl-tile"><div class="lbl">EV planned</div><div class="val num" style="color:var(--cyan)">${d.ev_planned_kwh} kWh</div></div>
           ${renderEvTiles(d.evs, d.ev_charge_assist)}
         </div>

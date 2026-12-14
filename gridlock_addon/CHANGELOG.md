@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.94.2 - 2026-12-14
+
+### Dashboard look
+- Overview figures in one compact strip: tiles only as wide as they need, smaller numbers and sparklines, cars at the end of the same row
+
 ## 3.94.1 - 2026-12-14
 
 ### Dashboard look
