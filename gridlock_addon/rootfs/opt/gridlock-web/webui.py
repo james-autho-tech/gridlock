@@ -931,7 +931,9 @@ PAGE = r"""<!doctype html>
   .gl-sess-row { display:flex; justify-content:space-between; gap:12px; font-size:13px;
                  padding:7px 0; border-bottom:1px solid #22201C; }
   .gl-sess-row .code { color:var(--dim); font-size:12px; }
-  .flow-wrap { display:flex; justify-content:center; padding:12px 0; position:relative; }
+  .flow-wrap { display:flex; justify-content:center; padding:12px 0; }
+  .flow-box { position:relative; width:100%; max-width:1100px; overflow:hidden; }
+  .flow-box .flow-svg { display:block; width:100%; max-width:none; height:auto; }
   .flow-face { position:absolute; left:0; top:0; transform-origin:0 0; pointer-events:none; visibility:hidden; box-sizing:border-box;
     font-family:'IBM Plex Mono',ui-monospace,monospace; font-variant-numeric:tabular-nums; color:#D9D3C9; }
   .flow-sign { display:flex; flex-direction:column; justify-content:space-around; padding:14px 18px; }
@@ -2648,12 +2650,15 @@ function renderSohTile(value) {
 // Lays each .flow-face panel onto its four corners in the picture: the
 // projective map from the panel's rectangle to the quad, as a CSS matrix3d.
 function placeFlowFaces() {
-  document.querySelectorAll('.flow-wrap').forEach((wrap) => {
+  // Layout sizes (clientWidth), not screen rects: a zoomed or scaled page
+  // (Home Assistant's full-screen panel) would otherwise scale it twice.
+  document.querySelectorAll('.flow-box').forEach((wrap) => {
+    if (flowFaceObserver && !wrap.dataset.watched) { wrap.dataset.watched = '1'; flowFaceObserver.observe(wrap); }
     const svg = wrap.querySelector('svg.flow-svg');
     if (!svg) return;
-    const vb = svg.viewBox.baseVal, rs = svg.getBoundingClientRect(), rw = wrap.getBoundingClientRect();
-    if (!vb || !vb.width || !rs.width) return;
-    const k = rs.width / vb.width, ox = rs.left - rw.left, oy = rs.top - rw.top;
+    const vb = svg.viewBox.baseVal;
+    if (!vb || !vb.width || !wrap.clientWidth) return;
+    const k = wrap.clientWidth / vb.width, ox = 0, oy = 0;
     wrap.querySelectorAll('.flow-face').forEach((el) => {
       const q = el.dataset.quad.split(',').map(Number), W = Number(el.dataset.w), H = Number(el.dataset.h);
       const P = [0, 1, 2, 3].map((i) => [(q[2 * i] - vb.x) * k + ox, (q[2 * i + 1] - vb.y) * k + oy]);
@@ -2669,6 +2674,7 @@ function placeFlowFaces() {
   });
 }
 window.addEventListener('resize', () => placeFlowFaces());
+const flowFaceObserver = window.ResizeObserver ? new ResizeObserver(() => placeFlowFaces()) : null;
 function renderFlow(f, bypassActive, house, d) {
   if (!f || !house) return '';
   // The rendered house (tools/house/render_house.py) with the live layer
@@ -2778,23 +2784,23 @@ function renderFlow(f, bypassActive, house, d) {
     const y0 = Math.max(bb[1], Math.min(...ys) - 50), y1 = Math.min(bb[3], Math.max(...ys) + 170);
     const vbP = [x0, y0, x1 - x0, y1 - y0].map((v) => v.toFixed(0)).join(' ');
     const cells = items.map((it) => `<div class="flow-cell"><div class="lbl"><i style="background:${col[it.k]}"></i>${esc(it.cap)}</div><div class="val num" style="color:${on[it.k] ? 'var(--ink)' : 'var(--dim)'}">${it.val}</div>${it.sub ? `<div class="lbl" style="color:${on[it.k] ? col[it.k] : 'var(--dim)'}">${esc(it.sub)}</div>` : ''}</div>`).join('');
-    return `<div class="flow-wrap"><svg class="flow-svg" viewBox="${vbP}" role="img" aria-label="Where the power is coming from and going to right now, drawn as a forecourt">
+    return `<div class="flow-wrap"><div class="flow-box"><svg class="flow-svg" viewBox="${vbP}" role="img" aria-label="Where the power is coming from and going to right now, drawn as a forecourt">
       <defs><filter id="flowGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
       <image href="assets/house.webp?v=${house.v}" x="0" y="${TOPBAND}" width="${IW}" height="${IH}"/>
-      ${wireEls}${dots}</svg>${pump}</div>
+      ${wireEls}${dots}</svg>${pump}</div></div>
       <div class="flow-grid">${cells}</div>${f.ev_protected ? '<div style="text-align:center;color:var(--violet);font-size:13px;margin-top:8px">EV/PV Bypass: battery locked while the car charges</div>' : ''}`;
   }
   const ext = [bb[0], bb[1] + TOPBAND, bb[2], bb[3] + TOPBAND];
   for (const b of boxes) { ext[0] = Math.min(ext[0], b[0]); ext[1] = Math.min(ext[1], b[1]); ext[2] = Math.max(ext[2], b[2]); ext[3] = Math.max(ext[3], b[3]); }
   const PAD = 24, vb = [ext[0] - PAD, ext[1] - PAD, ext[2] - ext[0] + 2 * PAD, ext[3] - ext[1] + 2 * PAD].map((v) => v.toFixed(0)).join(' ');
   void VW; void VH;
-  return `<div class="flow-wrap"><svg class="flow-svg" viewBox="${vb}" role="img" aria-label="Where the power is coming from and going to right now, drawn as a forecourt">
+  return `<div class="flow-wrap"><div class="flow-box"><svg class="flow-svg" viewBox="${vb}" role="img" aria-label="Where the power is coming from and going to right now, drawn as a forecourt">
     <defs><filter id="flowGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
       <linearGradient id="houseFade" x1="0" y1="0" x2="0" y2="1"><stop offset="0.72" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
       <mask id="houseMask" maskUnits="userSpaceOnUse" x="0" y="${TOPBAND}" width="${IW}" height="${IH}"><rect x="0" y="${TOPBAND}" width="${IW}" height="${IH}" fill="url(#houseFade)"/></mask></defs>
     <image href="assets/house.webp?v=${house.v}" x="0" y="${TOPBAND}" width="${IW}" height="${IH}" mask="url(#houseMask)"/>
     ${wireEls}${labels}
-  </svg>${sign}${pump}</div>${f.ev_protected ? '<div style="text-align:center;color:var(--violet);font-size:13px;margin-top:8px">EV/PV Bypass: battery locked while the car charges</div>' : ''}`;
+  </svg>${sign}${pump}</div></div>${f.ev_protected ? '<div style="text-align:center;color:var(--violet);font-size:13px;margin-top:8px">EV/PV Bypass: battery locked while the car charges</div>' : ''}`;
 }
 // Column order is gridlock.py's publish_plan()'s plan_table.columns -
 // read positionally rather than assuming it, so this can't silently

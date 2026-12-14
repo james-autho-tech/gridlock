@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.98.4 - 2026-12-14
+
+### Overview
+- Price sign and pump screen placed from the picture's layout size and re-placed whenever it changes size: no more blank or shrunken sign in a zoomed or resized panel
+
 ## 3.98.3 - 2026-12-14
 
 ### Overview
