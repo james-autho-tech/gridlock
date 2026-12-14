@@ -2630,7 +2630,7 @@ function renderSohTile(value) {
   const color = value >= 90 ? 'var(--green)' : value >= 80 ? 'var(--amber)' : 'var(--red)';
   return `<div class="gl-tile"><div class="lbl">State of health</div><div class="val num" style="color:${color}">${Number(value).toFixed(1)}%</div></div>`;
 }
-function renderFlow(f, bypassActive, house) {
+function renderFlow(f, bypassActive, house, d) {
   if (!f || !house) return '';
   // The rendered house (tools/house/render_house.py) with the live layer
   // over it: each wire runs where the render says it is on the walls,
@@ -2703,18 +2703,44 @@ function renderFlow(f, bypassActive, house) {
       <text x="${lx.toFixed(1)}" y="${(ly + 32).toFixed(1)}" text-anchor="${anchor}" font-size="22" fill="${c}" opacity="${live ? 0.95 : 0.55}">${esc(it.cap.charAt(0).toUpperCase() + it.cap.slice(1).toLowerCase())}</text>
       ${it.sub ? `<text x="${lx.toFixed(1)}" y="${(ly + 60).toFixed(1)}" text-anchor="${anchor}" font-size="21" fill="${live ? c : '#8A847A'}">${esc(it.sub)}</text>` : ''}`;
   }).join('');
+  // The forecourt's price sign and the pump's screen, drawn live onto their
+  // faces in the picture (house.json faces: top-left, top-right, bottom-left
+  // corners), so they always show the real numbers.
+  const onFace = (k, w, h, body) => {
+    const fc = (house.faces || {})[k];
+    if (!fc) return '';
+    const [tl, tr, bl] = fc.map(at);
+    const m = [(tr[0] - tl[0]) / w, (tr[1] - tl[1]) / w, (bl[0] - tl[0]) / h, (bl[1] - tl[1]) / h, tl[0], tl[1]].map((v) => v.toFixed(4)).join(' ');
+    return `<g transform="matrix(${m})" style="font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums">${body}</g>`;
+  };
+  const rowsP = d ? planRowObjects(d.plan_table) : [];
+  const pr = rowsP.map((r) => Number(r.import_p)).filter((v) => Number.isFinite(v));
+  const cheapP = pr.length ? Math.min(...pr) : null;
+  const cheapI = cheapP === null ? -1 : rowsP.findIndex((r) => Number(r.import_p) === cheapP);
+  const cheapAt = cheapI <= 0 ? 'now' : `from ${String(rowsP[cheapI].slot).split(' ').pop()}`;
+  const pence = (v) => v === null || v === undefined || !Number.isFinite(Number(v)) ? '-' : `${Number(v).toFixed(1)}p`;
+  const nowP = d ? Number(d.import_p) : null;
+  const signRow = (y, lbl, val, c, sub) => `<text x="12" y="${y + 30}" font-size="21" fill="#D9D3C9" letter-spacing="2">${lbl}</text>
+    <text x="150" y="${y + 92}" text-anchor="end" font-size="60" font-weight="500" fill="${c}">${val}</text>
+    ${sub ? `<text x="150" y="${y + 118}" text-anchor="end" font-size="18" fill="#A39D93">${esc(sub)}</text>` : ''}`;
+  const sign = d ? onFace('sign', 160, 395,
+    signRow(8, 'NOW', pence(nowP), '#F08A3C', '') + signRow(138, 'CHEAP', pence(cheapP), '#A5C48F', cheapAt) + signRow(268, 'EXPORT', pence(d.export_p), '#EEEAE3', '')) : '';
+  const evKw = num(f.ev_kw), perHour = Number.isFinite(nowP) ? evKw * nowP / 100 : null;
+  const pump = onFace('pump', 40, 50, on.car
+    ? `<text x="20" y="20" text-anchor="middle" font-size="12" fill="#8FB8DE">${evKw.toFixed(1)} kW</text><text x="20" y="36" text-anchor="middle" font-size="9" fill="#D9D3C9">${perHour === null ? '' : '£' + perHour.toFixed(2) + '/h'}</text>`
+    : `<text x="20" y="21" text-anchor="middle" font-size="9" fill="#D9D3C9" letter-spacing="1">READY</text><text x="20" y="35" text-anchor="middle" font-size="8" fill="#A5C48F">${esc(cheapAt === 'now' ? 'cheap now' : cheapAt.replace('from ', ''))}</text>`);
   // Crop to the house and its figures.
   const bb = house.bbox || [0, 0, IW, IH];
   const ext = [bb[0], bb[1] + TOPBAND, bb[2], bb[3] + TOPBAND];
   for (const b of boxes) { ext[0] = Math.min(ext[0], b[0]); ext[1] = Math.min(ext[1], b[1]); ext[2] = Math.max(ext[2], b[2]); ext[3] = Math.max(ext[3], b[3]); }
   const PAD = 24, vb = [ext[0] - PAD, ext[1] - PAD, ext[2] - ext[0] + 2 * PAD, ext[3] - ext[1] + 2 * PAD].map((v) => v.toFixed(0)).join(' ');
   void VW; void VH;
-  return `<div class="flow-wrap"><svg class="flow-svg" viewBox="${vb}" role="img" aria-label="Where the house's power is coming from and going to right now">
+  return `<div class="flow-wrap"><svg class="flow-svg" viewBox="${vb}" role="img" aria-label="Where the power is coming from and going to right now, drawn as a forecourt">
     <defs><filter id="flowGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
       <linearGradient id="houseFade" x1="0" y1="0" x2="0" y2="1"><stop offset="0.72" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
       <mask id="houseMask" maskUnits="userSpaceOnUse" x="0" y="${TOPBAND}" width="${IW}" height="${IH}"><rect x="0" y="${TOPBAND}" width="${IW}" height="${IH}" fill="url(#houseFade)"/></mask></defs>
     <image href="assets/house.webp?v=${house.v}" x="0" y="${TOPBAND}" width="${IW}" height="${IH}" mask="url(#houseMask)"/>
-    ${wireEls}${labels}
+    ${sign}${pump}${wireEls}${labels}
   </svg></div>${f.ev_protected ? '<div style="text-align:center;color:var(--violet);font-size:13px;margin-top:8px">EV/PV Bypass: battery locked while the car charges</div>' : ''}`;
 }
 // Column order is gridlock.py's publish_plan()'s plan_table.columns -
@@ -4845,7 +4871,7 @@ async function refresh() {
           <span class="gl-state"><span class="gl-dot" style="background:${dotColor(d.state)}"></span>${d.state}</span>
           <span class="gl-reason">${d.reason}</span>
         </div>
-        ${renderFlow(d.flow, isBypass(d.state), d.house)}
+        ${renderFlow(d.flow, isBypass(d.state), d.house, d)}
         <div class="gl-strip">
           <div class="gl-tile"><div class="lbl">Import</div><div class="val num ${priceClass(d.import_p, d.cheap_rate_p)}">${d.import_p.toFixed(1)}p</div>${sparkline(planCol(d.plan_table, 'import_p').slice(0, 24), 'var(--amber)')}</div>
           <div class="gl-tile"><div class="lbl">Export</div><div class="val num" style="color:var(--cyan)">${d.export_p.toFixed(1)}p</div>${sparkline(planCol(d.plan_table, 'export_p').slice(0, 24), 'var(--cyan)')}</div>

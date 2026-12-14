@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.98.0 - 2026-12-14
+
+### Overview
+- Power-flow picture is now a forecourt at night: solar panels on the canopy roof, the shop is the home, the car at a pump-style charger, battery cabinet, heat pump by the shop, grid pole
+- Live price sign: price now, cheapest coming rate and when, export price
+- Pump screen: the car's charging rate and cost per hour, or the next cheap time
+
 ## 3.97.2 - 2026-12-14
 
 ### Heat pump COP
