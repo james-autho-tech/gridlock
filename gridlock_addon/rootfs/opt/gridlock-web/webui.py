@@ -931,7 +931,15 @@ PAGE = r"""<!doctype html>
   .gl-sess-row { display:flex; justify-content:space-between; gap:12px; font-size:13px;
                  padding:7px 0; border-bottom:1px solid #22201C; }
   .gl-sess-row .code { color:var(--dim); font-size:12px; }
-  .flow-wrap { display:flex; justify-content:center; padding:12px 0; }
+  .flow-wrap { display:flex; justify-content:center; padding:12px 0; position:relative; }
+  .flow-face { position:absolute; left:0; top:0; transform-origin:0 0; pointer-events:none; visibility:hidden; box-sizing:border-box;
+    font-family:'IBM Plex Mono',ui-monospace,monospace; font-variant-numeric:tabular-nums; color:#D9D3C9; }
+  .flow-sign { display:flex; flex-direction:column; justify-content:space-around; padding:14px 18px; }
+  .fs-row { display:flex; flex-direction:column; gap:4px; }
+  .fs-lbl { font-size:26px; letter-spacing:3px; }
+  .fs-sub { font-size:22px; color:#A39D93; text-align:right; }
+  .fs-val { font-size:66px; font-weight:500; line-height:1; text-align:right; }
+  .flow-pump { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; text-align:center; line-height:1.1; }
   .flow-svg { width:100%; max-width:920px; height:auto; }
   .flow-line { fill:none; stroke:#2B2824; stroke-width:2; }
   .flow-line.active { stroke-width:3; filter:drop-shadow(0 0 3px currentColor); }
@@ -2637,6 +2645,30 @@ function renderSohTile(value) {
   const color = value >= 90 ? 'var(--green)' : value >= 80 ? 'var(--amber)' : 'var(--red)';
   return `<div class="gl-tile"><div class="lbl">State of health</div><div class="val num" style="color:${color}">${Number(value).toFixed(1)}%</div></div>`;
 }
+// Lays each .flow-face panel onto its four corners in the picture: the
+// projective map from the panel's rectangle to the quad, as a CSS matrix3d.
+function placeFlowFaces() {
+  document.querySelectorAll('.flow-wrap').forEach((wrap) => {
+    const svg = wrap.querySelector('svg.flow-svg');
+    if (!svg) return;
+    const vb = svg.viewBox.baseVal, rs = svg.getBoundingClientRect(), rw = wrap.getBoundingClientRect();
+    if (!vb || !vb.width || !rs.width) return;
+    const k = rs.width / vb.width, ox = rs.left - rw.left, oy = rs.top - rw.top;
+    wrap.querySelectorAll('.flow-face').forEach((el) => {
+      const q = el.dataset.quad.split(',').map(Number), W = Number(el.dataset.w), H = Number(el.dataset.h);
+      const P = [0, 1, 2, 3].map((i) => [(q[2 * i] - vb.x) * k + ox, (q[2 * i + 1] - vb.y) * k + oy]);
+      const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = P;
+      const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+      const den = dx1 * dy2 - dx2 * dy1;
+      const g = den ? (dx3 * dy2 - dx2 * dy3) / den : 0, h = den ? (dx1 * dy3 - dx3 * dy1) / den : 0;
+      const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, dd = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+      const m = [a / W, dd / W, 0, g / W, b / H, e / H, 0, h / H, 0, 0, 1, 0, x0, y0, 0, 1];
+      el.style.transform = `matrix3d(${m.map((v) => v.toFixed(8)).join(',')})`;
+      el.style.visibility = 'visible';
+    });
+  });
+}
+window.addEventListener('resize', () => placeFlowFaces());
 function renderFlow(f, bypassActive, house, d) {
   if (!f || !house) return '';
   // The rendered house (tools/house/render_house.py) with the live layer
@@ -2710,16 +2742,9 @@ function renderFlow(f, bypassActive, house, d) {
       <text x="${lx.toFixed(1)}" y="${(ly + 32).toFixed(1)}" text-anchor="${anchor}" font-size="22" fill="${c}" opacity="${live ? 0.95 : 0.55}">${esc(it.cap.charAt(0).toUpperCase() + it.cap.slice(1).toLowerCase())}</text>
       ${it.sub ? `<text x="${lx.toFixed(1)}" y="${(ly + 60).toFixed(1)}" text-anchor="${anchor}" font-size="21" fill="${live ? c : '#8A847A'}">${esc(it.sub)}</text>` : ''}`;
   }).join('');
-  // The forecourt's price sign and the pump's screen, drawn live onto their
-  // faces in the picture (house.json faces: top-left, top-right, bottom-left
-  // corners), so they always show the real numbers.
-  const onFace = (k, w, h, body) => {
-    const fc = (house.faces || {})[k];
-    if (!fc) return '';
-    const [tl, tr, bl] = fc.map(at);
-    const m = [(tr[0] - tl[0]) / w, (tr[1] - tl[1]) / w, (bl[0] - tl[0]) / h, (bl[1] - tl[1]) / h, tl[0], tl[1]].map((v) => v.toFixed(4)).join(' ');
-    return `<g transform="matrix(${m})" style="font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums">${body}</g>`;
-  };
+  // The forecourt's price sign and the pump's screen: live HTML laid onto
+  // their faces in the picture in true perspective (placeFlowFaces maps each
+  // panel's rectangle onto the face's four corners from house.json).
   const rowsP = d ? planRowObjects(d.plan_table) : [];
   const pr = rowsP.map((r) => Number(r.import_p)).filter((v) => Number.isFinite(v));
   const cheapP = pr.length ? Math.min(...pr) : null;
@@ -2727,16 +2752,17 @@ function renderFlow(f, bypassActive, house, d) {
   const cheapAt = cheapI <= 0 ? 'now' : `from ${String(rowsP[cheapI].slot).split(' ').pop()}`;
   const pence = (v) => v === null || v === undefined || !Number.isFinite(Number(v)) ? '-' : `${Number(v).toFixed(1)}p`;
   const nowP = d ? Number(d.import_p) : null;
-  // The sign's face is 236 x 510 (cm in the scene).
-  const signRow = (y, lbl, val, c, sub) => `<text x="16" y="${y + 40}" font-size="32" fill="#D9D3C9" letter-spacing="3">${lbl}</text>
-    <text x="222" y="${y + 122}" text-anchor="end" font-size="86" font-weight="500" fill="${c}">${val}</text>
-    ${sub ? `<text x="222" y="${y + 156}" text-anchor="end" font-size="28" fill="#A39D93">${esc(sub)}</text>` : ''}`;
-  const sign = d ? onFace('sign', 236, 510,
-    signRow(6, 'NOW', pence(nowP), '#F08A3C', '') + signRow(172, 'CHEAP', pence(cheapP), '#A5C48F', cheapAt) + signRow(338, 'EXPORT', pence(d.export_p), '#EEEAE3', '')) : '';
+  const faces = house.faces || {};
+  const face = (k, w, h, cls, body) => faces[k] && faces[k].length === 4
+    ? `<div class="flow-face ${cls}" data-quad="${faces[k].map(at).flat().map((v) => v.toFixed(1)).join(',')}" data-w="${w}" data-h="${h}" style="width:${w}px;height:${h}px">${body}</div>` : '';
+  const signRow = (lbl, val, c, sub) => `<div class="fs-row"><div class="fs-lbl">${lbl}</div><div class="fs-val" style="color:${c}">${val}</div>${sub ? `<div class="fs-sub">${esc(sub)}</div>` : ''}</div>`;
+  const sign = d ? face('sign', 236, 510, 'flow-sign',
+    signRow('NOW', pence(nowP), '#F08A3C', '') + signRow('CHEAP', pence(cheapP), '#A5C48F', cheapAt) + signRow('EXPORT', pence(d.export_p), '#EEEAE3', '')) : '';
   const evKw = num(f.ev_kw), perHour = Number.isFinite(nowP) ? evKw * nowP / 100 : null;
-  const pump = onFace('pump', 40, 50, on.car
-    ? `<text x="20" y="20" text-anchor="middle" font-size="12" fill="#8FB8DE">${evKw.toFixed(1)} kW</text><text x="20" y="36" text-anchor="middle" font-size="9" fill="#D9D3C9">${perHour === null ? '' : '£' + perHour.toFixed(2) + '/h'}</text>`
-    : `<text x="20" y="21" text-anchor="middle" font-size="9" fill="#D9D3C9" letter-spacing="1">READY</text><text x="20" y="35" text-anchor="middle" font-size="8" fill="#A5C48F">${esc(cheapAt === 'now' ? 'cheap now' : cheapAt.replace('from ', ''))}</text>`);
+  const pump = face('pump', 80, 108, 'flow-pump', on.car
+    ? `<div style="color:#8FB8DE;font-size:20px">${evKw.toFixed(1)} kW</div><div style="font-size:15px">${perHour === null ? '' : '£' + perHour.toFixed(2) + '/h'}</div>`
+    : `<div style="font-size:15px;letter-spacing:1px">READY</div><div style="color:#A5C48F;font-size:14px">${esc(cheapAt === 'now' ? 'cheap now' : cheapAt.replace('from ', ''))}</div>`);
+  setTimeout(placeFlowFaces, 0);
   // On a phone the floating figures would shrink to nothing: the picture is
   // cropped to the station itself and the figures go in a grid below it.
   const phone = window.innerWidth < 700;
@@ -2755,7 +2781,7 @@ function renderFlow(f, bypassActive, house, d) {
     return `<div class="flow-wrap"><svg class="flow-svg" viewBox="${vbP}" role="img" aria-label="Where the power is coming from and going to right now, drawn as a forecourt">
       <defs><filter id="flowGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
       <image href="assets/house.webp?v=${house.v}" x="0" y="${TOPBAND}" width="${IW}" height="${IH}"/>
-      ${sign}${pump}${wireEls}${dots}</svg></div>
+      ${wireEls}${dots}</svg>${pump}</div>
       <div class="flow-grid">${cells}</div>${f.ev_protected ? '<div style="text-align:center;color:var(--violet);font-size:13px;margin-top:8px">EV/PV Bypass: battery locked while the car charges</div>' : ''}`;
   }
   const ext = [bb[0], bb[1] + TOPBAND, bb[2], bb[3] + TOPBAND];
@@ -2767,8 +2793,8 @@ function renderFlow(f, bypassActive, house, d) {
       <linearGradient id="houseFade" x1="0" y1="0" x2="0" y2="1"><stop offset="0.72" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
       <mask id="houseMask" maskUnits="userSpaceOnUse" x="0" y="${TOPBAND}" width="${IW}" height="${IH}"><rect x="0" y="${TOPBAND}" width="${IW}" height="${IH}" fill="url(#houseFade)"/></mask></defs>
     <image href="assets/house.webp?v=${house.v}" x="0" y="${TOPBAND}" width="${IW}" height="${IH}" mask="url(#houseMask)"/>
-    ${sign}${pump}${wireEls}${labels}
-  </svg></div>${f.ev_protected ? '<div style="text-align:center;color:var(--violet);font-size:13px;margin-top:8px">EV/PV Bypass: battery locked while the car charges</div>' : ''}`;
+    ${wireEls}${labels}
+  </svg>${sign}${pump}</div>${f.ev_protected ? '<div style="text-align:center;color:var(--violet);font-size:13px;margin-top:8px">EV/PV Bypass: battery locked while the car charges</div>' : ''}`;
 }
 // Column order is gridlock.py's publish_plan()'s plan_table.columns -
 // read positionally rather than assuming it, so this can't silently

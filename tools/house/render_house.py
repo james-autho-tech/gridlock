@@ -404,9 +404,11 @@ labels = {
     "battery": (-13.5, -3.5, 1.0),
     "heatpump": (-12.0, 11.5, 0.0),
 }
+# Live faces: top-left, top-right, bottom-right, bottom-left corners.
 faces = {
-    "sign": [turned((SX - SW + 0.12, SY - 0.19, 5.7)), turned((SX + SW - 0.12, SY - 0.19, 5.7)), turned((SX - SW + 0.12, SY - 0.19, 0.6))],
-    "pump": [(PL - 0.2, -1.385, 1.6), (PL + 0.2, -1.385, 1.6), (PL - 0.2, -1.385, 1.1)],
+    "sign": [turned((SX - SW + 0.12, SY - 0.19, 5.7)), turned((SX + SW - 0.12, SY - 0.19, 5.7)),
+             turned((SX + SW - 0.12, SY - 0.19, 0.6)), turned((SX - SW + 0.12, SY - 0.19, 0.6))],
+    "pump": [(PL - 0.2, -1.385, 1.6), (PL + 0.2, -1.385, 1.6), (PL + 0.2, -1.385, 1.1), (PL - 0.2, -1.385, 1.1)],
 }
 data = {"width": W, "height": H,
         "faces": {k: [px(p) for p in pts] for k, pts in faces.items()},

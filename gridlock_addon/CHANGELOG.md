@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.98.3 - 2026-12-14
+
+### Overview
+- Price sign and pump screen drawn onto their faces in true perspective: no text spilling over the edges or overlapping
+- Cheap rate's start time on its own line under the price
+
 ## 3.98.2 - 2026-12-14
 
 ### Dashboard

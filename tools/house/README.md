@@ -11,5 +11,5 @@ it in the dashboard, and so are the price sign (price now, cheapest coming rate,
     cp /tmp/house/house.json gridlock_addon/rootfs/opt/gridlock-web/assets/house.json
 
 Needs Blender 4.2 LTS (rendered on CPU with Cycles, about 20 s on 32 cores). `house.json` holds every wire route,
-label anchor and live face (the sign and the pump screen: top-left, top-right and bottom-left corners) projected onto
+label anchor and live face (the sign and the pump screen: their four corners, clockwise from top-left) projected onto
 the picture in pixels, so after changing the scene always copy both files together.
