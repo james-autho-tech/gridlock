@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.95.1 - 2026-12-14
+
+### GridWarm
+- What the heat pump is doing (heating the house, hot water, resting, defrosting) first on the status line
+- One heat pump tile (compressor, water out and back, COP, fault); Plan tile and the separate heat pump row removed (their figures are on the schedule and in the tile)
+
 ## 3.95.0 - 2026-12-14
 
 ### GridWarm

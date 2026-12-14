@@ -1275,7 +1275,7 @@ PAGE = r"""<!doctype html>
   .gw-ticks-abs { position:relative; height:24px; display:block; }
   .gw-ticks-abs span { position:absolute; top:0; }
   .gw-track-note { position:absolute; right:8px; top:50%; transform:translateY(-50%); }
-  .gw-hp { margin-top:24px; padding-top:20px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:10px; }
+  .gw-hp { margin-top:24px; display:flex; flex-direction:column; gap:10px; }
   .gw-lane { position:relative; height:18px; background:var(--panel); }
   .gw-grid-24 { row-gap:8px; }
   .gw-alert { border-top:1px solid var(--line); border-bottom:1px solid var(--line); padding:12px 0; margin-top:6px; }
@@ -2153,13 +2153,17 @@ function renderHouseHero(d) {
   const nightLine = shs.night_setback_enabled ? `<div class="sub">nights ${n1(shs.night_setback_temp, 1, '°C')} ${esc(shs.night_setback_window || '')}, warm again by the end</div>` : '';
   const followLine = followEnt ? `<div class="sub">set on ${esc(followEnt.split('.').pop().replace(/_/g, ' '))}, its dial or app changes it too</div>` : '';
   const targetTile = `<div class="gl-tile"><div class="lbl">Target</div><div class="val num"><span class="gl-target-val">${n1(savedTarget, 1, '°C')}</span><span class="gl-stepper"><button title="−0.5 °C" onclick="setZoneTargetTo((pendingTarget ?? ${savedTarget}) - 0.5)">−</button><button title="+0.5 °C" onclick="setZoneTargetTo((pendingTarget ?? ${savedTarget}) + 0.5)">+</button></span></div>${applying ? '<div class="sub" style="color:var(--amber)">applying, GridWarm re-plans within 30 seconds</div>' : ''}${followLine}${nightLine}<div class="sub">may drift ${n1(d.space_heating_settings && d.space_heating_settings.comfort_below, 1)}° below / ${n1(d.space_heating_settings && d.space_heating_settings.comfort_above, 1)}° above for cheaper slots</div></div>`;
+  const sched = !!(f && f.plan && f.plan.length);
   const flowTile = c.flow_entity
-    ? `<div class="gl-tile"><div class="lbl">Flow setpoint</div><div class="val num">${c.commanded === false ? '<span style="font-size:16px;color:var(--dim)">off</span>' : n1(c.flow_setpoint, 0, '°C')}</div><div class="sub">unit set to ${n1(hp.flow_setpoint_live, 0, '°C')} · water out ${n1(hp.flow_temp, 0, '°C')} / back ${n1(hp.return_temp, 0, '°C')}${f && c.commanded !== false ? ` · plan wants ${n1(f.flow_setpoint_wanted, 0, '°C')}` : ''}</div></div>`
+    ? `<div class="gl-tile"><div class="lbl">Flow setpoint</div><div class="val num">${c.commanded === false ? '<span style="font-size:16px;color:var(--dim)">off</span>' : n1(c.flow_setpoint, 0, '°C')}</div><div class="sub">unit set to ${n1(hp.flow_setpoint_live, 0, '°C')}${sched ? '' : ` · water out ${n1(hp.flow_temp, 0, '°C')} / back ${n1(hp.return_temp, 0, '°C')}`}${f && c.commanded !== false ? ` · plan wants ${n1(f.flow_setpoint_wanted, 0, '°C')}` : ''}</div></div>`
     : '';
   const doing = hpDoing(z);
   const hpLabel = doing ? doing.label : (z.heating_on ? 'Heating' : 'Not heating');
   const hpOn = doing ? doing.running : z.heating_on;
   const hpTile = `<div class="gl-tile"><div class="lbl">Heat pump</div><div class="val" style="font-size:16px"><span class="gl-legend-dot" style="background:${hpOn ? 'var(--green)' : 'var(--dim)'}"></span>${esc(hpLabel)}</div><div class="sub">${hp.compressor_hz !== undefined && hp.compressor_hz !== null ? `compressor ${n1(hp.compressor_hz, 0, ' Hz')} · ` : ''}${n1(hp.thermal_kw, 1, ' kW')} out</div>${copLine(z.cop_breakdown, hp.live_cop)}</div>`;
+  const fault = hpFault(d);
+  const wk = (z.cop_breakdown || {}).week;
+  const hpTileSched = `<div class="gl-tile"><div class="lbl">Heat pump</div><div class="val num">${hp.compressor_hz !== undefined && hp.compressor_hz !== null ? n1(hp.compressor_hz, 0, ' Hz') : n1(hp.thermal_kw, 1, ' kW')}</div><div class="sub">water out ${n1(hp.flow_temp, 0, '°C')} / back ${n1(hp.return_temp, 0, '°C')}${wk ? ` · COP ${n1(wk, 1)} last week` : ''}</div>${fault ? `<div class="sub" style="color:var(--red)">fault ${esc(fault.code)}: ${esc(fault.text)}</div>` : ''}</div>`;
   const planTile = f
     ? (Number(f.required_kw) < 0.05
         ? (() => {
@@ -2183,6 +2187,7 @@ function renderHouseHero(d) {
   const learned = `${pricingNote}<div class="gl-sub" style="margin-top:8px">Learned so far: radiators ${n1(z.learned_emitter_w_at_dt50, 0, ' W')} at ΔT50 (started ${n1(z.config_emitter_w_at_dt50, 0)}), COP factor ${n1(z.learned_cop_eta, 2)} (started ${n1(z.config_cop_eta, 2)}${(z.cop_breakdown || {}).week ? `, set daily from the heat pump's own meters: COP ${n1(z.cop_breakdown.week, 1)} over the last week` : (z.measured_runs || []).length ? `, from ${(z.measured_runs || []).length} measured run${(z.measured_runs || []).length === 1 ? '' : 's'}` : ', no measurements yet'}), thermal mass ${n1(z.learned_thermal_mass, 0, ' Wh/°C')} (started ${n1(z.config_thermal_mass, 0)}), compressor minimum ${n1(z.learned_min_output_w, 0, ' W')} (${z.min_output_learned === 'yes' ? 'learned from your unit' : 'default, learns once it has run steadily'}), heat loss ${n1(z.learned_heat_loss_degrees, 4)} °C/h/°C from ${Math.round(Number(z.thermal_learning_observations) || 0)} cooling observations.</div>`;
   return `
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">
+      ${sched ? `<span style="color:var(--ink);font-weight:600">Heat pump</span><span class="gl-pill ${hpOn ? 'gl-pill-charge' : 'gl-pill-eco'}">${esc(doing && doing.what === 'dhw' ? 'Heating hot water' : hpLabel)}</span><span class="gw-hdr-gap"></span>` : ''}
       <span style="color:var(--ink);font-weight:600">${esc(z.name)}</span>
       ${houseStatusPill(z, d)}
       ${fixes}
@@ -2190,7 +2195,7 @@ function renderHouseHero(d) {
       ${f && f.plan && f.plan.length ? renderHotWaterInline(d) : ''}
     </div>
     ${c.blocked && c.blocked.length ? `<div class="gl-sub" style="color:var(--amber);margin-top:4px">${esc(c.blocked.join(' · '))}</div>` : ''}
-    <div class="gl-hero">${roomTile}${targetTile}${flowTile}${hpTile}${planTile}</div>
+    <div class="gl-hero">${roomTile}${targetTile}${flowTile}${sched ? hpTileSched : hpTile + planTile}</div>
     ${f && f.plan && f.plan.length ? renderHeatSchedule(z, d) + renderPlanTrust(z, d) : learned}`;
 }
 // GridWarm's next 24 hours as a schedule: one line on what it will do, the
@@ -4139,6 +4144,13 @@ function gwHasSchedule(d) {
 // (compressor, hot water, immersion), and one line when something other
 // than GridLock has been changing it. The raw register dump is folded
 // away under "All heat pump readings".
+function hpFault(d) {
+  const live = ((d.heatpump_diagnostics || {}).live_status) || {};
+  const v = (re) => { const e = Object.keys(live).find(k => re.test(k)); return e ? String(live[e].state) : null; };
+  const code = v(/current_fault_error_code$/);
+  if (!code || /^(ok|none|0|unknown|unavailable)$/i.test(code)) return null;
+  return { code, text: v(/current_fault_error_code_description$/) || '' };
+}
 function renderHeatpumpSummary(d) {
   const z = (d.thermal_zones || []).find(x => x.target_editable && !x.dhw);
   if (!z) return '';
@@ -4149,22 +4161,6 @@ function renderHeatpumpSummary(d) {
   const find = (re) => Object.keys(live).find(e => re.test(e));
   const val = (re) => { const e = find(re); return e ? String(live[e].state) : null; };
   const n1 = (v, dp = 1) => (v === null || v === undefined || Number.isNaN(Number(v))) ? '-' : Number(v).toFixed(dp);
-  const doing = hpDoing(z);
-  const faultCode = val(/current_fault_error_code$/);
-  const faultText = val(/current_fault_error_code_description$/);
-  const hasFault = faultCode && !/^(ok|none|0|unknown|unavailable)$/i.test(faultCode);
-  const defrost = hp.defrost === 'yes';
-  const b = z.cop_breakdown || {};
-  const cop = b.week ? ['COP, last week', b.week] : b.lifetime ? ['COP, lifetime', b.lifetime] : hp.live_cop ? ['COP, lifetime', hp.live_cop] : null;
-  const fig = (lbl, v, color, sub) => `<div class="gw-fig"><div class="lbl">${lbl}</div><div class="val${/^[-0-9]/.test(v) ? ' num' : ''}"${color ? ` style="color:${color}"` : ''}>${v}</div>${sub ? `<div class="lbl">${esc(sub)}</div>` : ''}</div>`;
-  const figs = `<div class="gw-figs">
-    ${fig('Doing', esc(doing ? doing.label : '-'))}
-    ${hp.compressor_hz !== undefined && hp.compressor_hz !== null ? fig('Compressor', `${n1(hp.compressor_hz, 0)} Hz`) : ''}
-    ${fig('Flow out / back', `${n1(hp.flow_temp, 0)} / ${n1(hp.return_temp, 0)} °C`)}
-    ${fig('Outside', `${n1(z.external_temp, 0)} °C`)}
-    ${cop ? fig(cop[0], n1(cop[1], 2), 'var(--green)') : ''}
-    ${fig(hasFault ? 'Fault' : 'Defrost, faults', hasFault ? esc(faultCode) : defrost ? 'Defrosting' : 'None', hasFault ? 'var(--red)' : defrost ? 'var(--amber)' : 'var(--green)', hasFault ? (faultText || '') : '')}
-  </div>`;
   // Changes something other than GridLock made, last 7 days.
   const week = Date.now() - 7 * 86400000;
   const ev = (diag.external_events || []).filter(e => new Date(e.ts).getTime() >= week);
@@ -4185,7 +4181,7 @@ function renderHeatpumpSummary(d) {
       <span class="lbl">last ${esc(when(last.ts))}${last.value !== null && last.value !== undefined ? `, to ${esc(String(last.value))}` : ''}${vals.length > 1 ? ` (${vals.map(String).join(', ')} seen)` : ''}. Show the list</span></span></summary>
       <table class="gw-model"><tbody>${rows}</tbody></table></details>`;
   }
-  return `<div class="gw-hp"><div class="gl-h" style="font-size:15px">Heat pump</div>${figs}${alert}</div>`;
+  return alert ? `<div class="gw-hp">${alert}</div>` : '';
 }
 // Shared tick-label row for the flex `.gl-bars` charts - one column per
 // bar so labels line up with renderLoadProfileChart/renderCarbonChart's
