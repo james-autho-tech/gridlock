@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.96.1 - 2026-12-14
+
+### GridWarm
+- Trust panel: COP factor says when it's still the starting value (the meters' COP is beyond what the model allows) instead of claiming it came from the meters
+
 ## 3.96.0 - 2026-12-14
 
 ### Forecast

@@ -2432,9 +2432,9 @@ function renderPlanTrust(z, d) {
     ${row('Thermal mass', `${Number(z.learned_thermal_mass).toLocaleString()} Wh/°C`, same(z.learned_thermal_mass, z.config_thermal_mass) ? 'Starting value, not learned yet' : 'Learned from the metered heat', !same(z.learned_thermal_mass, z.config_thermal_mass))}
     ${row('Heat loss', `${z.learned_heat_loss_degrees} °C/h/°C`, obs ? `Learned, ${obs} cool-downs` : 'Starting value, not learned yet', obs > 0)}
     ${row('Radiators', `${Number(z.learned_emitter_w_at_dt50).toLocaleString()} W`, same(z.learned_emitter_w_at_dt50, z.config_emitter_w_at_dt50) ? 'Starting value, not learned yet' : 'Learned', !same(z.learned_emitter_w_at_dt50, z.config_emitter_w_at_dt50))}
-    ${row('COP factor', n1(z.learned_cop_eta, 2), weekCop ? "From the unit's meters" : 'Starting value', !!weekCop)}
+    ${row('COP factor', n1(z.learned_cop_eta, 2), !same(z.learned_cop_eta * 100, z.config_cop_eta * 100) ? "From the unit's meters" : weekCop ? `Starting value: the meters' COP ${n1(weekCop, 1)} is beyond what the model allows` : 'Starting value', !same(z.learned_cop_eta * 100, z.config_cop_eta * 100))}
   </tbody></table>`;
-  const allLearned = !same(z.learned_thermal_mass, z.config_thermal_mass) && obs > 0 && !!weekCop;
+  const allLearned = !same(z.learned_thermal_mass, z.config_thermal_mass) && obs > 0;
   return `<div class="gw-trust">
     <div><div class="gl-h" style="font-size:15px">Can you trust this plan?</div>${verdict}${compare}
     <details class="gw-built" ${allLearned ? '' : 'open'}><summary>What the plan is built on</summary>${table}</details></div>
