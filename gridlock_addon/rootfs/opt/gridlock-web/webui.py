@@ -1267,6 +1267,10 @@ PAGE = r"""<!doctype html>
   .gw-mark { position:absolute; top:2px; transform:translateX(-50%); font-size:13px; white-space:nowrap; }
   .gw-ticks { display:flex; justify-content:space-between; font-size:12px; color:var(--dim); border-top:1px solid var(--line); padding-top:6px; }
   .gw-hdr-gap { width:22px; }
+  .fc-chart { height:70px; }
+  .fc-svg { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  .fc-day { position:absolute; top:0; bottom:0; border-left:1px dashed #3A3631; }
+  .fc-watch .gw-fig .lbl span { font-family:inherit; }
   .gw-rest { position:absolute; top:0; bottom:0; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:12px; }
   .gw-tbh { position:absolute; bottom:0; height:8px; background:var(--red); z-index:1; }
   .gw-legend { display:flex; flex-wrap:wrap; gap:16px; font-size:12px; color:var(--dim); align-items:center; }
@@ -3790,6 +3794,138 @@ function renderLog(entries) {
 let triadRows = [];
 const VB_W = 900;
 function triadX(i, n) { return n > 1 ? (i / (n - 1)) * VB_W : VB_W / 2; }
+// Forecast as lanes on one timeline (price, what the battery does, battery
+// %, solar against house use), one sentence and the totals above, and the
+// power cut watches plus battery health in a single row below.
+function fcAction(a) {
+  a = String(a || '');
+  if (a.includes('Storm')) return { key: 'storm', label: 'Storm hold', bg: 'var(--red)', fg: 'var(--bg)' };
+  if (a.includes('Rota')) return { key: 'rota', label: 'Rota hold', bg: 'var(--red)', fg: 'var(--bg)' };
+  if (a.includes('Axle')) return { key: 'axle', label: a.includes('Charg') ? 'Axle charge' : 'Axle export', bg: 'var(--green)', fg: 'var(--bg)' };
+  if (a.includes('EV')) return { key: 'ev', label: 'Car charging, battery locked', bg: 'var(--line)', fg: 'var(--ink)' };
+  if (a.includes('Forced')) return { key: 'forced', label: 'Battery empty, grid', bg: 'var(--red)', fg: 'var(--bg)' };
+  if (/bypass/i.test(a)) return { key: 'hold', label: 'Hold, house on grid', bg: 'var(--line)', fg: 'var(--ink)' };
+  if (a.includes('CHARGE') || a.includes('Charg')) return { key: 'charge', label: 'Charge', bg: 'var(--cyan)', fg: 'var(--bg)' };
+  if (a.includes('EXPORT') || a.includes('Export') || a.includes('Session')) return { key: 'export', label: 'Sell', bg: 'var(--green)', fg: 'var(--bg)' };
+  return { key: 'eco', label: 'Use battery', bg: 'var(--amber)', fg: 'var(--bg)' };
+}
+function renderForecastLanes(d) {
+  const rows = planRowObjects(d.plan_table);
+  const n = rows.length;
+  if (!n) return '<div style="color:var(--dim)">No forecast yet.</div>';
+  const num = v => Number(v) || 0;
+  const cheapP = Number(d.cheap_rate_p) || 10;
+  const hhmm = s => String(s).split(' ').pop();
+  const day = s => String(s).split(' ')[0];
+  const endOf = i => { const [h, m] = hhmm(rows[i].slot).split(':').map(Number); const t = h * 60 + m + 30; return `${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
+  const pct = i => `${(i / n * 100).toFixed(3)}%`;
+  const n1 = (v, dp = 1) => Number(v).toFixed(dp);
+  // Runs of the same thing.
+  const runsBy = (keyOf) => {
+    const out = [];
+    rows.forEach((r, i) => {
+      const k = keyOf(r), last = out[out.length - 1];
+      if (last && last.k === k) last.e = i; else out.push({ k, s: i, e: i, r });
+    });
+    return out;
+  };
+  const actRuns = runsBy(r => fcAction(r.action).label);
+  const priceRuns = runsBy(r => num(r.import_p).toFixed(2));
+  // Totals.
+  const imp = rows.reduce((a, r) => a + Math.max(num(r.grid_kwh), 0), 0);
+  const impCheap = rows.filter(r => num(r.import_p) <= cheapP).reduce((a, r) => a + Math.max(num(r.grid_kwh), 0), 0);
+  const exp = rows.reduce((a, r) => a + Math.max(-num(r.grid_kwh), 0), 0);
+  const pv = rows.reduce((a, r) => a + num(r.pv_kwh), 0);
+  const load = rows.reduce((a, r) => a + num(r.load_kwh), 0);
+  const cost = num(rows[n - 1].total_gbp);
+  const hours = Math.round(n / 2);
+  const charges = actRuns.filter(r => r.k === 'Charge');
+  const nextCharge = charges[0];
+  const cheapPrice = Math.min(...rows.map(r => num(r.import_p)));
+  // One sentence.
+  const parts = [];
+  if (imp > 0.5) parts.push(impCheap >= imp - 0.05 ? `Every kWh bought at ${n1(cheapPrice)}p` : `${Math.round(impCheap / imp * 100)}% of the grid energy at the cheap rate`);
+  if (charges.length) parts.push(`charges ${charges.length === 1 ? 'once' : charges.length === 2 ? 'twice' : charges.length + ' times'}${charges.every(c => num(c.r.import_p) <= cheapP) ? ' on the night rate' : ''}`);
+  const ecoH = rows.filter(r => fcAction(r.action).key === 'eco').length / 2;
+  if (ecoH >= 4) parts.push(`the battery runs the house for ${n1(ecoH, 0)} hours`);
+  if (exp > 0.5) parts.push(`sells ${n1(exp)} kWh`);
+  parts.push(pv < 5 ? 'little sun' : `${n1(pv)} kWh of sun`);
+  const headline = parts.length ? parts[0].replace(/^./, c => c.toUpperCase()) + (parts.length > 1 ? ': ' + parts.slice(1).join(', ') : '') + '.' : '';
+  const fig = (lbl, val, color) => `<div class="gw-fig"><div class="lbl">${lbl}</div><div class="val num"${color ? ` style="color:${color}"` : ''}>${val}</div></div>`;
+  const figures = `<div class="gw-figs">
+    ${fig(`Cost, ${hours} h`, `£${n1(cost, 2)}`, 'var(--amber)')}
+    ${fig('Bought from the grid', `${n1(imp)} kWh`)}
+    ${imp > 0.5 ? fig('Of that at the cheap rate', `${Math.round(impCheap / imp * 100)}%`, 'var(--cyan)') : ''}
+    ${exp > 0.5 ? fig('Sold', `${n1(exp)} kWh`, 'var(--green)') : ''}
+    ${fig('Solar', `${n1(pv)} kWh`, 'var(--amber)')}
+    ${fig('House use', `${n1(load)} kWh`)}
+    ${fig('Next charge', nextCharge ? `${hhmm(nextCharge.r.slot)}, ${n1(nextCharge.r.import_p)}p` : 'none planned', 'var(--cyan)')}
+  </div>`;
+  // Lanes.
+  const dayLines = rows.map((r, i) => i && hhmm(r.slot) === '00:00' ? `<div class="fc-day" style="left:${pct(i)}"></div>` : '').join('');
+  const priceRow = priceRuns.map(r => {
+    const cheap = num(r.r.import_p) <= cheapP;
+    const wide = (r.e - r.s + 1) / n > 0.04;
+    return `<div class="gw-price" style="left:${pct(r.s)};width:${pct(r.e - r.s + 1)};background:${cheap ? 'var(--cyan)' : 'var(--amber)'}" title="${esc(n1(r.r.import_p))}p, ${esc(hhmm(r.r.slot))} to ${esc(endOf(r.e))}">${wide ? `<span class="num">${n1(r.r.import_p)}p</span>` : ''}</div>`;
+  }).join('');
+  const actRow = actRuns.map(r => {
+    const a = fcAction(r.r.action);
+    const w = (r.e - r.s + 1) / n;
+    const when = `${hhmm(r.r.slot)} to ${endOf(r.e)}`;
+    return `<div class="gw-block" style="left:${pct(r.s)};width:calc(${pct(r.e - r.s + 1)} - 2px);background:${a.bg};color:${a.fg}" title="${esc(a.label)}, ${esc(day(r.r.slot))} ${esc(when)}">${w > 0.045 ? `<div>${esc(a.label)}</div>` : ''}${w > 0.09 ? `<div class="num">${esc(when)}</div>` : ''}</div>`;
+  }).join('');
+  const W = 1000, H = 70;
+  const path = (vals, vmax) => vals.map((v, i) => `${i ? 'L' : 'M'}${(i / (n - 1) * W).toFixed(1)},${(H - v / vmax * (H - 4)).toFixed(1)}`).join(' ');
+  const socVals = rows.map(r => Math.max(0, Math.min(100, num(r.soc_pct))));
+  const socP = path(socVals, 100);
+  const socSvg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="fc-svg"><path d="${socP} L${W},${H} L0,${H} Z" fill="var(--violet)" fill-opacity="0.22"/><path d="${socP}" fill="none" stroke="var(--violet)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+  const vmax = Math.max(0.5, ...rows.map(r => num(r.load_kwh)), ...rows.map(r => num(r.pv_kwh)));
+  const pvP = path(rows.map(r => num(r.pv_kwh)), vmax), ldP = path(rows.map(r => num(r.load_kwh)), vmax);
+  const energySvg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="fc-svg"><path d="${ldP}" fill="none" stroke="var(--dim)" stroke-width="1.2" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/><path d="${pvP} L${W},${H} L0,${H} Z" fill="var(--amber)" fill-opacity="0.22"/><path d="${pvP}" fill="none" stroke="var(--amber)" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+  const ticks = rows.map((r, i) => {
+    const t = hhmm(r.slot);
+    if (!/^(00|04|08|12|16|20):00$/.test(t) || i < 2) return '';
+    const x = i / n * 100;
+    return `<span style="left:${x.toFixed(2)}%;${x > 96 ? 'transform:translateX(-100%)' : 'transform:translateX(-50%)'}">${esc(t === '00:00' ? day(r.slot) : t)}</span>`;
+  }).join('');
+  const socNow = Math.round(socVals[0]);
+  return `
+    <div class="gw-sched">
+      <div class="gw-head">${esc(headline)}</div>
+      ${figures}
+      <div class="gw-grid">
+        <div class="lbl">Price</div><div class="gw-track gw-track-price">${priceRow}</div>
+        <div class="gw-row-l">Battery plan</div><div class="gw-track">${actRow}</div>
+        <div><div class="gw-row-l">Battery</div><div class="lbl">${socNow}% now</div></div><div class="gw-track fc-chart">${dayLines}${socSvg}</div>
+        <div><div class="gw-row-l">Solar and house</div><div class="lbl">solar filled, house dashed</div></div><div class="gw-track fc-chart">${dayLines}${energySvg}</div>
+        <div></div><div class="num gw-ticks gw-ticks-abs">${ticks}</div>
+      </div>
+    </div>`;
+}
+function renderForecastWatch(d) {
+  const cell = (lbl, val, color, sub) => `<div class="gw-fig"><div class="lbl">${lbl}</div><div class="val" style="font-size:16px${color ? ';color:' + color : ''}">${val}</div>${sub ? `<div class="lbl">${sub}</div>` : ''}</div>`;
+  const stormOn = d.storm_state === 'Active';
+  const rotaOn = d.rota_state === 'Active';
+  const r = d.rota || {};
+  const ssen = d.ssen_postcode
+    ? cell('SSEN, nearby', `${esc(String(d.ssen_count))} fault${Number(d.ssen_count) === 1 ? '' : 's'}, ${esc(String(d.ssen_planned))} planned`, Number(d.ssen_count) || Number(d.ssen_planned) ? 'var(--amber)' : '', d.ssen_severe ? 'severe weather flagged' : '')
+    : cell('SSEN', 'No postcode set', 'var(--dim)', 'set ssen_postcode in apps.yaml');
+  const tcol = (v, a, b) => v === null || v === undefined ? 'var(--dim)' : v >= b ? 'var(--red)' : v >= a ? 'var(--amber)' : '';
+  const soh = d.battery_soh;
+  const health = cell('Battery health', soh === null || soh === undefined ? 'not found' : `<span class="num">${n1h(soh)}%</span>`,
+    soh === null || soh === undefined ? 'var(--dim)' : soh >= 90 ? 'var(--green)' : soh >= 80 ? 'var(--amber)' : 'var(--red)',
+    `cells <span style="color:${tcol(d.battery_temp, 40, 55)}">${d.battery_temp == null ? '-' : n1h(d.battery_temp)} °C</span>, inverter <span style="color:${tcol(d.inverter_temp, 60, 75)}">${d.inverter_temp == null ? '-' : n1h(d.inverter_temp)} °C</span>${d.thermal_derate != null && Number(d.thermal_derate) < 1 ? `, <span style="color:var(--amber)">rate cut to ${Math.round(Number(d.thermal_derate) * 100)}% for heat</span>` : ''}`);
+  return `
+    <div class="gw-figs fc-watch">
+      ${cell('Storm Watch', stormOn ? 'Active' : 'Clear', stormOn ? 'var(--red)' : 'var(--green)', esc(stormOn ? d.storm_reason : (d.ssen_postcode ? `no planned work at ${d.ssen_postcode}` : d.storm_reason || '')))}
+      ${cell(`Rota Watch${r.block ? `, block ${esc(r.block)}` : ''}`, rotaOn ? 'Active' : 'Clear', rotaOn ? 'var(--red)' : 'var(--green)', r.battery_hours != null ? `battery would cover about ${Math.round(Number(r.battery_hours))} h` : '')}
+      ${ssen}
+      ${cell('Grid carbon now', d.carbon_now == null ? '-' : `<span class="num">${Math.round(d.carbon_now)} g</span>, ${esc(d.carbon_index || '')}`, '')}
+      ${health}
+    </div>
+    ${rotaOn ? `<div style="margin-top:14px">${renderRota(d)}</div>` : ''}`;
+}
+function n1h(v) { return Number(v).toFixed(1); }
 function renderForecastTriad(table) {
   triadRows = planRowObjects(table);
   const n = triadRows.length;
@@ -4707,79 +4843,20 @@ async function refresh() {
         ${actionLegendHtml()}
         <div class="gl-scroll">${renderPlanTable(d.plan_table, { cheapP: d.cheap_rate_p })}</div>
       </div>
-    </div>
-    <div class="tab-page" data-tab="forecast">
-      <div class="gl-wrap">
-        <div class="gl-h">Energy forecast</div>
-        <div class="gl-sub">The full plan horizon, half-hour by half-hour, all three views built from the exact same per-slot data (so they're always in step), hover any of them to see a slot's full detail.</div>
-        <div class="gl-grid" style="margin-bottom:4px">
-          <div class="gl-tile"><div class="lbl">Solar today</div><div class="val num" style="color:var(--amber)">${Number(d.solar_today_kwh).toFixed(1)} kWh</div></div>
-          <div class="gl-tile"><div class="lbl">Solar tomorrow</div><div class="val num" style="color:var(--amber)">${Number(d.solar_tomorrow_kwh).toFixed(1)} kWh</div></div>
-        </div>
-        ${renderForecastTriad(d.plan_table)}
-      </div>
-      <div class="gl-wrap">
-        <div class="gl-h">Battery health</div>
-        <div class="gl-sub">Temperature: solar/battery efficiency drop off in high heat (not modelled in the forecast above, no reliable curve to calculate that from), but above 60°C GridLock does start reducing the commanded charge/discharge rate itself, tapering to 25% by 75°C.</div>
-        <div class="gl-grid">
-          ${renderTempTile('Inverter', d.inverter_temp, 60, 75)}
-          ${renderTempTile('Battery cells', d.battery_temp, 40, 55)}
-          ${renderSohTile(d.battery_soh)}
-        </div>
-        ${d.thermal_derate !== null && d.thermal_derate !== undefined && Number(d.thermal_derate) < 1
-          ? `<div class="gl-sub" style="margin-top:12px;color:var(--amber)">Thermal derate active, charge/discharge commands reduced to <b>${(Number(d.thermal_derate) * 100).toFixed(0)}%</b> of configured rate while the inverter's this warm.</div>`
-          : ''}
-        <div class="gl-sub" style="margin-top:12px">Cycling protection: <b style="color:var(--ink)">${esc(d.battery_risk_profile)}</b>${d.battery_degradation_cost === null || d.battery_degradation_cost === undefined ? '' : `, needs at least ${(Number(d.battery_degradation_cost) * 100).toFixed(1)}p/kWh spread to self-consume from the battery`}${d.export_degradation_cost === null || d.export_degradation_cost === undefined ? '' : `, ${(Number(d.export_degradation_cost) * 100).toFixed(1)}p/kWh to export it`}. Set <code>battery_risk_profile</code> (eco / balanced / max_profit) in apps.yaml.</div>
-      </div>
       <div class="gl-wrap">
         <div class="gl-h">Risk profile comparison</div>
         <div class="gl-sub">What each risk profile's own morning plan predicted the day would cost, added up over the last ${d.profile_comparison_days ? Math.round(d.profile_comparison_days) + ' days' : '28 days'}. These are the plans' own forecasts, not what actually happened: only the profile you run gets a real outcome. Days before 21 October 2026 are left out (their plans used a load forecast about 3 times too high).</div>
         ${renderProfileComparison(d.profile_comparison_totals, d.mode_active)}
+        <div class="gl-sub" style="margin-top:12px">Cycling protection: <b style="color:var(--ink)">${esc(d.battery_risk_profile)}</b>${d.battery_degradation_cost === null || d.battery_degradation_cost === undefined ? '' : `, needs at least ${(Number(d.battery_degradation_cost) * 100).toFixed(1)}p/kWh spread to self-consume from the battery`}${d.export_degradation_cost === null || d.export_degradation_cost === undefined ? '' : `, ${(Number(d.export_degradation_cost) * 100).toFixed(1)}p/kWh to export it`}. Set <code>battery_risk_profile</code> (eco / balanced / max_profit) in apps.yaml.</div>
       </div>
+    </div>
+    <div class="tab-page" data-tab="forecast">
       <div class="gl-wrap">
-        <div class="gl-h">Carbon intensity</div>
-        <div class="gl-sub">GB grid carbon intensity, next 24h (National Grid ESO), informational only, not factored into the cost plan (no solid basis to convert gCO2/kWh into a £ trade-off).</div>
-        <div class="gl-grid" style="margin-bottom:4px">
-          <div class="gl-tile"><div class="lbl">Right now</div><div class="val num" style="color:${carbonColor(d.carbon_index)}">${d.carbon_now === null || d.carbon_now === undefined ? '-' : Math.round(d.carbon_now)}${d.carbon_now === null || d.carbon_now === undefined ? '' : ' gCO2/kWh'}</div></div>
-          <div class="gl-tile"><div class="lbl">Band</div><div class="val" style="font-size:16px;color:${carbonColor(d.carbon_index)}">${esc(d.carbon_index || '-')}</div></div>
-        </div>
-        ${renderCarbonChart(d.carbon_forecast_data)}
+        <div class="gl-h">Forecast</div>
+        ${renderForecastLanes(d)}
+        <div class="gl-h" style="font-size:15px;margin-top:26px">Power cuts and the battery itself</div>
+        ${renderForecastWatch(d)}
       </div>
-      <div class="gl-wrap">
-        <div class="gl-h">Learned house usage</div>
-        <div class="gl-sub">Your typical household draw by time of day, learned from live readings, used to plan ahead instead of assuming a flat average.</div>
-        ${renderLoadProfileChart(d.learned_load_profile)}
-      </div>
-      <div class="gl-wrap">
-        <div class="gl-h">Storm Watch</div>
-        <div class="gl-grid">
-          <div class="gl-tile" style="grid-column:1/-1">
-            <div class="lbl">Status</div>
-            <div class="val" style="font-size:18px;color:${d.storm_state === 'Active' ? 'var(--red)' : 'var(--green)'}">${esc(d.storm_state)}</div>
-            <div style="color:var(--dim);font-size:12px;margin-top:4px">${esc(d.storm_reason)}</div>
-          </div>
-        </div>
-      </div>
-      <div class="gl-wrap">
-        <div class="gl-h">Rota Watch</div>
-        <div class="gl-sub">UK rolling power cuts${d.rota.block ? ` (our block: ${esc(d.rota.block)})` : ''}. When they're announced the battery is charged to full at any price and kept full between blocks. With the next block's start set in <code>input_datetime.gridlock_rota_next_block</code>, hot water and the house are pre-heated before it and the heat pump idles during it.</div>
-        ${renderRota(d)}
-      </div>
-      <div class="gl-wrap">
-        <div class="gl-h">SSEN Power Track</div>
-        ${d.ssen_postcode ? `<div class="gl-grid">
-          <div class="gl-tile"><div class="lbl">Local faults</div><div class="val num" style="color:${Number(d.ssen_count) > 0 ? 'var(--red)' : 'var(--green)'}">${d.ssen_count}</div></div>
-          <div class="gl-tile"><div class="lbl">Planned outages</div><div class="val num" style="color:${Number(d.ssen_planned) > 0 ? 'var(--amber)' : 'var(--green)'}">${d.ssen_planned}</div></div>
-          <div class="gl-tile"><div class="lbl">Severe weather</div><div class="val" style="font-size:16px;color:${d.ssen_severe ? 'var(--red)' : 'var(--green)'}">${d.ssen_severe ? 'Flagged' : 'Clear'}</div></div>
-        </div>` : `<div style="color:var(--dim)">No postcode set, SSEN polling is off until you add one. Set <code>ssen_postcode</code> in apps.yaml, or "SSEN Postcode Override" in the add-on's Configuration tab (e.g. "SW1A 1").</div>`}
-      </div>
-      ${d.edf_perks ? `<div class="gl-wrap">
-        <div class="gl-h">EDF perks</div>
-        ${renderEdfPerks(d.edf_perks)}
-      </div>` : `<div class="gl-wrap">
-        <div class="gl-h">Saving sessions</div>
-        ${renderSavingSessions(d.saving_joined, d.saving_available)}
-      </div>`}
     </div>
     <div class="tab-page" data-tab="solar">
       ${renderAuthoSolar(d.autho_solar)}
@@ -4861,6 +4938,13 @@ async function refresh() {
       </div>
       ${renderEvSchedule(d.ev_schedule)}
       ${renderAxle(d.axle)}
+      ${d.edf_perks ? `<div class="gl-wrap">
+        <div class="gl-h">EDF perks</div>
+        ${renderEdfPerks(d.edf_perks)}
+      </div>` : `<div class="gl-wrap">
+        <div class="gl-h">Saving sessions</div>
+        ${renderSavingSessions(d.saving_joined, d.saving_available)}
+      </div>`}
     </div>
     <div class="tab-page" data-tab="entities">
       <div class="gl-wrap">

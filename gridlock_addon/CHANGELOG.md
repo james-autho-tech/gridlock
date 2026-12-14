@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.96.0 - 2026-12-14
+
+### Forecast
+- Rebuilt as lanes on one timeline: price, battery plan (charge, hold, use battery, sell), battery %, solar against house use; one sentence and the totals above
+- Storm Watch, Rota Watch, SSEN, grid carbon and battery health in one row; full Rota Watch panel only while it's active
+- Removed: carbon chart, learned usage chart (house use is the dashed line), separate battery temperature tiles
+- Risk profile comparison and cycling protection moved to Plan; EDF perks and saving sessions moved to Tariffs
+
 ## 3.95.2 - 2026-12-14
 
 ### GridWarm
