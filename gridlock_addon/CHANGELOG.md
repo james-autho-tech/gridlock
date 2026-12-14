@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.95.2 - 2026-12-14
+
+### GridWarm
+- Schedule: one heat pump line with labelled Heating, Hot water and Resting blocks (immersion as a red mark), faded for what it did, solid for the plan; legend underneath
+- Headline: hours of heating and the share of heat on the night rate (was wrong when one run spanned both rates)
+- Trust panel: one verdict line, "What the plan is built on" folded once everything is learned
+- Status line: House and Hot water say On/Off/Paused, the heat pump's own state is said once; Compressor tile reads Off when resting; flow tile shows "plan wants" only when it differs
+
 ## 3.95.1 - 2026-12-14
 
 ### GridWarm

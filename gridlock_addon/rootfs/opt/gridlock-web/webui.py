@@ -1267,6 +1267,14 @@ PAGE = r"""<!doctype html>
   .gw-mark { position:absolute; top:2px; transform:translateX(-50%); font-size:13px; white-space:nowrap; }
   .gw-ticks { display:flex; justify-content:space-between; font-size:12px; color:var(--dim); border-top:1px solid var(--line); padding-top:6px; }
   .gw-hdr-gap { width:22px; }
+  .gw-rest { position:absolute; top:0; bottom:0; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:12px; }
+  .gw-tbh { position:absolute; bottom:0; height:8px; background:var(--red); z-index:1; }
+  .gw-legend { display:flex; flex-wrap:wrap; gap:16px; font-size:12px; color:var(--dim); align-items:center; }
+  .gw-legend i { display:inline-block; width:10px; height:10px; margin-right:6px; vertical-align:-1px; }
+  .gw-legend-end { margin-left:auto; }
+  .gw-built { margin-top:14px; }
+  .gw-built summary { cursor:pointer; color:var(--dim); font-size:13px; }
+  .gw-built table { margin-top:8px; }
   .gw-past { opacity:.5; }
   .gw-now { position:absolute; top:-4px; bottom:-4px; width:2px; background:var(--ink); z-index:2; }
   .gw-split { position:relative; height:16px; }
@@ -1834,9 +1842,9 @@ function hpDoing(z) {
   if (running && hp.defrost === 'yes') return { running, label: 'Defrosting', what: 'defrost' };
   if (running && act.includes('dhw')) return { running, label: 'Heating the tank', what: 'dhw' };
   if (running) return { running, label: 'Heating the house', what: 'heating' };
-  return { running: false, label: 'Compressor resting', what: 'idle' };
+  return { running: false, label: 'Resting', what: 'idle' };
 }
-function houseStatusPill(z, d) {
+function houseStatusPill(z, d, compact) {
   const c = z.control;
   if (!c) return '<span class="gl-pill gl-pill-eco">Predict only</span>';
   if (d.gridwarm_control_mode !== 'active') return '<span class="gl-pill gl-pill-eco">Read only, not commanding</span>';
@@ -1848,6 +1856,7 @@ function houseStatusPill(z, d) {
     // GridWarm has it switched on; say what the unit is really doing.
     const doing = hpDoing(z);
     const mine = doing && (z.dhw ? doing.what === 'dhw' : doing.what === 'heating');
+    if (compact) return '<span class="gl-pill gl-pill-charge">On</span>';
     if (!doing || mine) return `<span class="gl-pill gl-pill-charge">${z.dhw ? 'Heating the tank' : 'Heating'}</span>`;
     if (doing.what === 'defrost') return '<span class="gl-pill gl-pill-charge">On · unit defrosting</span>';
     if (doing.running) return `<span class="gl-pill gl-pill-eco">On · unit busy with ${z.dhw ? 'the house' : 'hot water'}</span>`;
@@ -1992,7 +2001,7 @@ function renderHotWaterInline(d) {
     : '';
   const fixes = (c.blocked_items || []).map(b =>
     `<button class="gl-btn-sm" onclick="fixRequirement('${esc(b.entity)}', '${esc(b.state)}')">Fix: ${esc(b.entity.split('.').pop().replace(/^loft_heatpump_controller_/, '').replace(/_/g, ' '))} → ${esc(b.state)}</button>`).join(' ');
-  return `<span class="gw-hdr-gap"></span><span style="color:var(--ink);font-weight:600">${esc(z.name)}</span>${houseStatusPill(z, d)}${fixes}${pauseBtn}`;
+  return `<span class="gw-hdr-gap"></span><span style="color:var(--ink);font-weight:600">${esc(z.name)}</span>${houseStatusPill(z, d, true)}${fixes}${pauseBtn}`;
 }
 function renderHotWaterHero(d) {
   const z = (d.thermal_zones || []).find(x => x.dhw);
@@ -2155,7 +2164,7 @@ function renderHouseHero(d) {
   const targetTile = `<div class="gl-tile"><div class="lbl">Target</div><div class="val num"><span class="gl-target-val">${n1(savedTarget, 1, '°C')}</span><span class="gl-stepper"><button title="−0.5 °C" onclick="setZoneTargetTo((pendingTarget ?? ${savedTarget}) - 0.5)">−</button><button title="+0.5 °C" onclick="setZoneTargetTo((pendingTarget ?? ${savedTarget}) + 0.5)">+</button></span></div>${applying ? '<div class="sub" style="color:var(--amber)">applying, GridWarm re-plans within 30 seconds</div>' : ''}${followLine}${nightLine}<div class="sub">may drift ${n1(d.space_heating_settings && d.space_heating_settings.comfort_below, 1)}° below / ${n1(d.space_heating_settings && d.space_heating_settings.comfort_above, 1)}° above for cheaper slots</div></div>`;
   const sched = !!(f && f.plan && f.plan.length);
   const flowTile = c.flow_entity
-    ? `<div class="gl-tile"><div class="lbl">Flow setpoint</div><div class="val num">${c.commanded === false ? '<span style="font-size:16px;color:var(--dim)">off</span>' : n1(c.flow_setpoint, 0, '°C')}</div><div class="sub">unit set to ${n1(hp.flow_setpoint_live, 0, '°C')}${sched ? '' : ` · water out ${n1(hp.flow_temp, 0, '°C')} / back ${n1(hp.return_temp, 0, '°C')}`}${f && c.commanded !== false ? ` · plan wants ${n1(f.flow_setpoint_wanted, 0, '°C')}` : ''}</div></div>`
+    ? `<div class="gl-tile"><div class="lbl">Flow setpoint</div><div class="val num">${c.commanded === false ? '<span style="font-size:16px;color:var(--dim)">off</span>' : n1(c.flow_setpoint, 0, '°C')}</div><div class="sub">unit set to ${n1(hp.flow_setpoint_live, 0, '°C')}${sched ? '' : ` · water out ${n1(hp.flow_temp, 0, '°C')} / back ${n1(hp.return_temp, 0, '°C')}`}${f && c.commanded !== false && Math.abs(Number(f.flow_setpoint_wanted) - Number(c.flow_setpoint)) >= 0.5 ? ` · plan wants ${n1(f.flow_setpoint_wanted, 0, '°C')}` : ''}</div></div>`
     : '';
   const doing = hpDoing(z);
   const hpLabel = doing ? doing.label : (z.heating_on ? 'Heating' : 'Not heating');
@@ -2163,7 +2172,8 @@ function renderHouseHero(d) {
   const hpTile = `<div class="gl-tile"><div class="lbl">Heat pump</div><div class="val" style="font-size:16px"><span class="gl-legend-dot" style="background:${hpOn ? 'var(--green)' : 'var(--dim)'}"></span>${esc(hpLabel)}</div><div class="sub">${hp.compressor_hz !== undefined && hp.compressor_hz !== null ? `compressor ${n1(hp.compressor_hz, 0, ' Hz')} · ` : ''}${n1(hp.thermal_kw, 1, ' kW')} out</div>${copLine(z.cop_breakdown, hp.live_cop)}</div>`;
   const fault = hpFault(d);
   const wk = (z.cop_breakdown || {}).week;
-  const hpTileSched = `<div class="gl-tile"><div class="lbl">Heat pump</div><div class="val num">${hp.compressor_hz !== undefined && hp.compressor_hz !== null ? n1(hp.compressor_hz, 0, ' Hz') : n1(hp.thermal_kw, 1, ' kW')}</div><div class="sub">water out ${n1(hp.flow_temp, 0, '°C')} / back ${n1(hp.return_temp, 0, '°C')}${wk ? ` · COP ${n1(wk, 1)} last week` : ''}</div>${fault ? `<div class="sub" style="color:var(--red)">fault ${esc(fault.code)}: ${esc(fault.text)}</div>` : ''}</div>`;
+  const hzNow = Number(hp.compressor_hz);
+  const hpTileSched = `<div class="gl-tile"><div class="lbl">Compressor</div><div class="val num">${Number.isFinite(hzNow) ? (hzNow > 5 ? n1(hzNow, 0, ' Hz') : 'Off') : n1(hp.thermal_kw, 1, ' kW')}</div><div class="sub">water out ${n1(hp.flow_temp, 0, '°C')} / back ${n1(hp.return_temp, 0, '°C')}${wk ? ` · COP ${n1(wk, 1)} last week` : ''}</div>${fault ? `<div class="sub" style="color:var(--red)">fault ${esc(fault.code)}: ${esc(fault.text)}</div>` : ''}</div>`;
   const planTile = f
     ? (Number(f.required_kw) < 0.05
         ? (() => {
@@ -2189,10 +2199,10 @@ function renderHouseHero(d) {
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">
       ${sched ? `<span style="color:var(--ink);font-weight:600">Heat pump</span><span class="gl-pill ${hpOn ? 'gl-pill-charge' : 'gl-pill-eco'}">${esc(doing && doing.what === 'dhw' ? 'Heating hot water' : hpLabel)}</span><span class="gw-hdr-gap"></span>` : ''}
       <span style="color:var(--ink);font-weight:600">${esc(z.name)}</span>
-      ${houseStatusPill(z, d)}
+      ${houseStatusPill(z, d, sched)}
       ${fixes}
       ${pauseBtn}
-      ${f && f.plan && f.plan.length ? renderHotWaterInline(d) : ''}
+      ${sched ? renderHotWaterInline(d) : ''}
     </div>
     ${c.blocked && c.blocked.length ? `<div class="gl-sub" style="color:var(--amber);margin-top:4px">${esc(c.blocked.join(' · '))}</div>` : ''}
     <div class="gl-hero">${roomTile}${targetTile}${flowTile}${sched ? hpTileSched : hpTile + planTile}</div>
@@ -2280,7 +2290,9 @@ function renderHeatSchedule(z, d) {
   else {
     const parts = [plural(heatRuns.length, 'heating run').replace(/^./, c => c.toUpperCase())];
     if (hwRuns.length) parts.push(plural(hwRuns.length, 'hot water run').toLowerCase());
-    headline = `Next 24 hours: ${parts.join(' and ').toLowerCase()}, ${cheapHeat >= totalHeat * 0.75 ? 'mostly on the night rate' : cheapHeat > 0 ? 'partly on the night rate' : 'none on the night rate'}.`;
+    const heatHours = plan.filter(p => Number(p.heat_kwh) > 0.001).length * slotMs / 3600000;
+    const cheapShare = totalHeat > 0 ? plan.filter(isCheap).reduce((a, p) => a + Number(p.heat_kwh), 0) / totalHeat : 0;
+    headline = `Next 24 hours: heating for ${heatHours % 1 ? n1(heatHours) : heatHours} hours${hwRuns.length ? `, ${plural(hwRuns.length, 'hot water run').toLowerCase()}` : ''}, ${Math.round(cheapShare * 100)}% of the heat on the night rate.`;
   }
   const saved = Number(z.predicted_cost_today_baseline) - Number(z.predicted_cost_today);
   const fig = (lbl, val, color) => `<div class="gw-fig"><div class="lbl">${lbl}</div><div class="val num"${color ? ` style="color:${color}"` : ''}>${val}</div></div>`;
@@ -2292,9 +2304,11 @@ function renderHeatSchedule(z, d) {
     ${fig('Room', `${n1(Math.min(...temps))} to ${n1(Math.max(...temps))} °C`)}
   </div>`;
   // Labels only where the block is wide enough to hold them.
-  const block = (a, b, bg, title, sub, past) => {
-    const roomy = !past && (b - a) / span > 0.06;
-    return `<div class="gw-block${past ? ' gw-past' : ''}" style="left:${at(a)};width:${wid(a, b)};background:${bg}" title="${esc(title)}${sub ? ', ' + esc(sub) : ''}">${roomy ? `<div class="num">${esc(title)}</div>${sub ? `<div>${esc(sub)}</div>` : ''}` : ''}</div>`;
+  const block = (a, b, bg, title, sub, past, hover) => {
+    const w = (b - a) / span;
+    const showTitle = w > (past ? 0.055 : 0.035);
+    const showSub = !past && w > 0.09;
+    return `<div class="gw-block${past ? ' gw-past' : ''}" style="left:${at(a)};width:${wid(a, b)};background:${bg}" title="${esc(hover || title + (sub ? ', ' + sub : ''))}">${showTitle ? `<div>${esc(title)}</div>` : ''}${showSub && sub ? `<div class="num">${esc(sub)}</div>` : ''}</div>`;
   };
   const hws = d.hot_water_settings || {};
   const hwSub = hws.night_target ? `Tank to ${n1(hws.night_target, 0)} °C` : 'Hot water';
@@ -2337,9 +2351,22 @@ function renderHeatSchedule(z, d) {
   const past = gwPastRuns(d, from, now);
   const pastColor = (r) => { const c = cheapAt((r.s + r.e) / 2); return c === null ? 'var(--dim)' : c ? 'var(--cyan)' : 'var(--amber)'; };
   const hm = (t) => gwHhmm(new Date(t).toISOString());
-  const pastHeat = past.heat.map(r => block(r.s, r.e, pastColor(r), `Ran ${hm(r.s)} to ${hm(r.e)}`, '', true)).join('');
-  const pastHw = past.dhw.map(r => block(r.s, r.e, 'var(--violet)', `Hot water ${hm(r.s)} to ${hm(r.e)}`, '', true)).join('');
-  const pastTbh = past.tbh.map(r => `<div class="gw-block" style="left:${at(r.s)};width:max(3px, ${wid(r.s, r.e)});background:var(--red)" title="Immersion ${esc(hm(r.s))} to ${esc(hm(r.e))}"></div>`).join('');
+  const pastHeat = past.heat.map(r => block(r.s, r.e, 'var(--green)', 'Heating', '', true, `Heating ${hm(r.s)} to ${hm(r.e)}${pastColor(r) === 'var(--amber)' ? ', peak rate' : pastColor(r) === 'var(--cyan)' ? ', night rate' : ''}`)).join('');
+  const pastHw = past.dhw.map(r => block(r.s, r.e, 'var(--violet)', 'Hot water', '', true, `Hot water ${hm(r.s)} to ${hm(r.e)}`)).join('');
+  const pastTbh = past.tbh.map(r => `<div class="gw-tbh" style="left:${at(r.s)};width:max(4px, ${wid(r.s, r.e)})" title="Immersion ${esc(hm(r.s))} to ${esc(hm(r.e))}"></div>`).join('');
+  // The plan: heating and hot water blocks, and whatever's left is resting.
+  const futHeat = heatRuns.map(r => block(Math.max(slotT(r.start), now), slotT(r.end), 'var(--green)', 'Heating', `${endTime(Math.max(r.start, Math.floor((now - t0) / slotMs)))} to ${endTime(r.end)}, ${r.what}`)).join('');
+  const tankFrom = tz && tz.current_temp !== null && tz.current_temp !== undefined ? `tank ${n1(tz.current_temp, 0)} to ` : 'tank to ';
+  const futHw = hwRuns.map(r => block(Math.max(slotT(r.start), now), slotT(r.end), 'var(--violet)', 'Hot water', `${endTime(r.start)} to ${endTime(r.end)}${hws.night_target ? `, ${tankFrom}${n1(hws.night_target, 0)} °C` : ''}`)).join('');
+  const busy = [...past.heat, ...past.dhw,
+    ...heatRuns.map(r => ({ s: Math.max(slotT(r.start), now), e: slotT(r.end) })),
+    ...hwRuns.map(r => ({ s: Math.max(slotT(r.start), now), e: slotT(r.end) }))].sort((a, b) => a.s - b.s);
+  const rests = [];
+  let cursor = from;
+  busy.forEach(r => { if (r.s - cursor > slotMs) rests.push({ s: cursor, e: r.s }); cursor = Math.max(cursor, r.e); });
+  if (tEnd - cursor > slotMs) rests.push({ s: cursor, e: tEnd });
+  const restHtml = rests.filter(r => (r.e - r.s) / span > 0.05)
+    .map(r => `<div class="gw-rest" style="left:${at(r.s)};width:${wid(r.s, r.e)}" title="Resting ${esc(hm(r.s))} to ${esc(hm(r.e))}">Resting</div>`).join('');
   const iMax = temps.indexOf(Math.max(...temps));
   const marks = [...new Set([0, iMax, Math.round((iMax + n - 1) / 2), n - 1])].sort((a, b) => a - b)
     .map(i => `<div class="num gw-mark" style="left:${at(slotT(i) + slotMs / 2)}">${n1(temps[i])}°</div>`).join('');
@@ -2360,9 +2387,8 @@ function renderHeatSchedule(z, d) {
       <div class="gw-grid">
         <div></div><div class="gw-split"><span class="lbl" style="left:0">Last 24 hours, what it did</span><span class="lbl" style="left:${at(now)};padding-left:8px">Now, then the plan</span></div>
         <div class="lbl">Price</div><div class="gw-track gw-track-price">${priceRow}${nowLine}</div>
-        <div class="gw-row-l">House heating</div><div class="gw-track">${pastHeat}${heatRuns.map(r => block(Math.max(slotT(r.start), now), slotT(r.end), r.cheap ? 'var(--cyan)' : 'var(--amber)', r.label, r.what)).join('')}${heatRuns.length ? '' : `<div class="lbl" style="position:absolute;left:${at(now)};padding:18px 8px">nothing planned</div>`}${nowLine}</div>
-        <div class="gw-row-l">Hot water${tankNow}</div><div class="gw-track">${pastHw}${hwRuns.map(r => block(Math.max(slotT(r.start), now), slotT(r.end), 'var(--violet)', `${endTime(r.start)} to ${endTime(r.end)}`, hwSub)).join('')}${hwRuns.length ? '' : `<div class="lbl" style="position:absolute;left:${at(now)};padding:18px 8px">no run planned</div>`}${lgNote ? `<div class="lbl gw-track-note">${esc(lgNote)}</div>` : ''}${nowLine}</div>
-        ${past.tbh.length ? `<div class="gw-row-l">Immersion</div><div class="gw-track gw-track-thin">${pastTbh}${nowLine}</div>` : ''}
+        <div class="gw-row-l">Heat pump${tankNow}</div><div class="gw-track">${restHtml}${pastHeat}${pastHw}${pastTbh}${futHeat}${futHw}${nowLine}</div>
+        <div></div><div class="gw-legend"><span><i style="background:var(--green)"></i>Heating</span><span><i style="background:var(--violet)"></i>Hot water</span>${past.tbh.length ? '<span><i style="background:var(--red)"></i>Immersion</span>' : ''}<span><i style="background:var(--green);opacity:.5"></i>faded: what it did</span>${lgNote ? `<span class="gw-legend-end">${esc(lgNote)}</span>` : ''}</div>
         <div class="lbl">Room, expected</div><div class="gw-marks">${marks}</div>
         <div></div><div class="num gw-ticks gw-ticks-abs">${ticks.join('')}</div>
       </div>
@@ -2390,10 +2416,7 @@ function renderPlanTrust(z, d) {
     if (ratio < 0.6) verdict = `<div class="gw-verdict bad"><div>Probably not yet: it plans about ${ratio < 0.15 ? 'a tenth' : ratio < 0.4 ? `a ${ratio < 0.28 ? 'fifth' : 'third'}` : 'half'} of the heat the house has been using.</div><div class="lbl">${esc(note)}</div></div>`;
     else if (ratio > 1.6) verdict = `<div class="gw-verdict warn"><div>It plans more heat than the house has been using.</div><div class="lbl">${esc(note)}</div></div>`;
     else verdict = `<div class="gw-verdict good"><div>Yes: in line with what the house has been using.</div><div class="lbl">${esc(note)}</div></div>`;
-    compare = `<div class="gw-figs" style="margin-top:12px">
-      <div class="gw-fig"><div class="lbl">Planned heat, next 24 h</div><div class="val num">${n1(planned)} kWh</div></div>
-      <div class="gw-fig"><div class="lbl">Heating, per day last ${full.length} days</div><div class="val num" style="color:var(--amber)">${n1(used, 0)} kWh</div></div>
-    </div>`;
+
   } else {
     verdict = `<div class="gw-verdict"><div>Not enough metered days yet to check the plan against.</div></div>`;
   }
@@ -2407,9 +2430,10 @@ function renderPlanTrust(z, d) {
     ${row('Radiators', `${Number(z.learned_emitter_w_at_dt50).toLocaleString()} W`, same(z.learned_emitter_w_at_dt50, z.config_emitter_w_at_dt50) ? 'Starting value, not learned yet' : 'Learned', !same(z.learned_emitter_w_at_dt50, z.config_emitter_w_at_dt50))}
     ${row('COP factor', n1(z.learned_cop_eta, 2), weekCop ? "From the unit's meters" : 'Starting value', !!weekCop)}
   </tbody></table>`;
+  const allLearned = !same(z.learned_thermal_mass, z.config_thermal_mass) && obs > 0 && !!weekCop;
   return `<div class="gw-trust">
-    <div><div class="gl-h" style="font-size:15px">Can you trust this plan?</div>${verdict}${compare}</div>
-    <div><div class="gl-h" style="font-size:15px">What the plan is built on</div>${table}</div>
+    <div><div class="gl-h" style="font-size:15px">Can you trust this plan?</div>${verdict}${compare}
+    <details class="gw-built" ${allLearned ? '' : 'open'}><summary>What the plan is built on</summary>${table}</details></div>
   </div>`;
 }
 let zoneRenameBusy = false;
