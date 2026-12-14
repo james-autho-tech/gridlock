@@ -2372,8 +2372,11 @@ function renderHeatSchedule(z, d) {
   const restHtml = rests.filter(r => (r.e - r.s) / span > 0.05)
     .map(r => `<div class="gw-rest" style="left:${at(r.s)};width:${wid(r.s, r.e)}" title="Resting ${esc(hm(r.s))} to ${esc(hm(r.e))}">Resting</div>`).join('');
   const iMax = temps.indexOf(Math.max(...temps));
-  const marks = [...new Set([0, iMax, Math.round((iMax + n - 1) / 2), n - 1])].sort((a, b) => a - b)
-    .map(i => `<div class="num gw-mark" style="left:${at(slotT(i) + slotMs / 2)}">${n1(temps[i])}°</div>`).join('');
+  const keep = [];
+  for (const i of [...new Set([0, iMax, Math.round((iMax + n - 1) / 2), n - 1])].sort((a, b) => a - b)) {
+    if (!keep.length || i - keep[keep.length - 1] >= Math.max(3, n / 10)) keep.push(i);
+  }
+  const marks = keep.map((i, k) => `<div class="num gw-mark" style="left:${at(slotT(i) + slotMs / 2)}${k === keep.length - 1 && keep.length > 1 ? ';transform:translateX(-100%)' : ''}">${n1(temps[i])}°</div>`).join('');
   const H = 3600 * 1000;
   const ticks = [];
   for (let t = Math.ceil(from / H) * H; t <= tEnd; t += H) {
@@ -2414,9 +2417,13 @@ function renderPlanTrust(z, d) {
   if (full.length >= 3 && planned >= 0) {
     const used = full.reduce((a, x) => a + Number(x.heating.heat_kwh), 0) / full.length;
     const outsideUsed = full.reduce((a, x) => a + Number(x.heating.outdoor ?? x.outdoor), 0) / full.length;
-    const ratio = used > 0 ? planned / used : 1;
     const warmer = outsidePlan - outsideUsed;
-    const note = `Planned for the next 24 h: ${n1(planned)} kWh of heat, outside about ${n1(outsidePlan)} °C. The last ${full.length} days the heating put out ${n1(used, 0)} kWh a day, outside about ${n1(outsideUsed)} °C.${warmer > 1.5 ? ' Tomorrow is warmer, so some drop is expected.' : ''}`;
+    // Last week's heat moved to tomorrow's weather by the house's heat loss
+    // per degree (learned: heat loss x thermal mass, W per °C).
+    const ua = Number(z.learned_heat_loss_degrees) * Number(z.learned_thermal_mass);
+    const scaled = ua > 0 ? Math.max(0, used - ua * warmer * 24 / 1000) : used;
+    const ratio = scaled > 0 ? planned / scaled : 1;
+    const note = `Planned for the next 24 h: ${n1(planned)} kWh of heat, outside about ${n1(outsidePlan)} °C. The last ${full.length} days the heating put out ${n1(used, 0)} kWh a day, outside about ${n1(outsideUsed)} °C${ua > 0 && Math.abs(warmer) > 0.5 ? `, which is about ${n1(scaled, 0)} kWh at tomorrow's temperature` : ''}.`;
     if (ratio < 0.6) verdict = `<div class="gw-verdict bad"><div>Probably not yet: it plans about ${ratio < 0.15 ? 'a tenth' : ratio < 0.4 ? `a ${ratio < 0.28 ? 'fifth' : 'third'}` : 'half'} of the heat the house has been using.</div><div class="lbl">${esc(note)}</div></div>`;
     else if (ratio > 1.6) verdict = `<div class="gw-verdict warn"><div>It plans more heat than the house has been using.</div><div class="lbl">${esc(note)}</div></div>`;
     else verdict = `<div class="gw-verdict good"><div>Yes: in line with what the house has been using.</div><div class="lbl">${esc(note)}</div></div>`;

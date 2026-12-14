@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.97.1 - 2026-12-14
+
+### GridWarm
+- Trust panel: last week's heat adjusted to tomorrow's weather before comparing with the plan
+- Schedule: room readings no longer overlap at the now line or clip at the end
+
 ## 3.97.0 - 2026-12-14
 
 ### GridWarm
