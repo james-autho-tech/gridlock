@@ -1,4 +1,5 @@
 from core.thermal import ThermalParams
+import core.flow_control as core_flow
 from core.flow_control import (heat_segments, emitter_output_w, mean_water_temp_for, implied_emitter_rating,
                                flow_setpoint_for_power, cop_estimate, implied_eta,
                                implied_thermal_mass, steady_state_loss_w, plan_heating,
@@ -275,3 +276,20 @@ def test_recovery_follows_a_changed_setting_straight_away():
 def test_recovery_lifts_the_cap_below_the_safety_floor():
     _, st, _ = _rec(None, 19.0)
     assert _rec(st, 15.9) == (None, None, "safety")
+
+
+def test_mass_from_daily_heat_matches_the_metered_week():
+    # 67 kWh a day of heat into a house 12 °C above outside, losing
+    # 0.0078 °C/h per °C: about 28,000 Wh/°C, not the 8,000 starting value.
+    days = [{"heat_kwh": 67.0, "indoor": 19.4, "outdoor": 7.4}] * 7
+    mass = core_flow.mass_from_daily_heat(days, 0.0078, 170.0, 0.0)
+    assert 27000 < mass < 29000
+
+
+def test_mass_from_daily_heat_needs_enough_days_and_a_real_difference():
+    two = [{"heat_kwh": 60.0, "indoor": 20.0, "outdoor": 5.0}] * 2
+    assert core_flow.mass_from_daily_heat(two, 0.0078, 170.0) is None
+    mild = [{"heat_kwh": 5.0, "indoor": 20.0, "outdoor": 18.5}] * 5
+    assert core_flow.mass_from_daily_heat(mild, 0.0078, 170.0) is None
+    missing = [{"heat_kwh": 60.0, "indoor": None, "outdoor": 5.0}] * 5
+    assert core_flow.mass_from_daily_heat(missing, 0.0078, 170.0) is None

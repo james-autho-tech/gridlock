@@ -173,6 +173,33 @@ def implied_thermal_mass(thermal_power_w, loss_w, temp_rise_c, elapsed_hours):
     return net_wh / temp_rise_c
 
 
+def mass_from_daily_heat(days, heat_loss_degrees, heat_loss_watts, heat_gain_static=0.0,
+                         min_days=3):
+    """Wh per °C from whole days of metered heating: over a day the room
+    ends about where it started, so the heat the unit put in matches the
+    model's loss, k * (indoor - outdoor) * mass + heat_loss_watts - gains.
+    With k (heat_loss_degrees) learned from cool-downs, that leaves mass.
+    Works whatever the flow temperature, unlike timing the room's rise
+    during a run, which low-and-slow heating never gives (the room holds
+    rather than climbs).
+
+    days: [{"heat_kwh", "indoor", "outdoor"}] for complete days. None when
+    there are too few days, the house was barely warmer than outside, or
+    the answer is outside a physically plausible range."""
+    days = [d for d in days or [] if d.get("heat_kwh") is not None and d.get("indoor") is not None
+            and d.get("outdoor") is not None and d["heat_kwh"] > 0]
+    if len(days) < min_days or heat_loss_degrees is None or heat_loss_degrees <= 0:
+        return None
+    heat_w = sum(d["heat_kwh"] for d in days) * 1000.0 / (24.0 * len(days))
+    diff = sum(d["indoor"] - d["outdoor"] for d in days) / len(days)
+    if diff < 3.0:
+        return None
+    mass = (heat_w - (heat_loss_watts or 0.0) + (heat_gain_static or 0.0)) / (heat_loss_degrees * diff)
+    if not 500.0 <= mass <= 50000.0:
+        return None
+    return mass
+
+
 def steady_state_loss_w(internal_temp, external_temp, params):
     """Heat the house is losing right now, in watts -- the thermal
     model's own loss formula (core/thermal.py simulate) converted back

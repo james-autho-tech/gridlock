@@ -5235,10 +5235,50 @@ class GridLock(hass.Hass):
                 prev = hw_learn.get("dhw_cop_eta") or 0.45
                 hw_learn["dhw_cop_eta"] = round(core_flow.blend(prev, eta, alpha=0.5), 3)
                 notes.append(f"hot water COP {cop:.1f} at {flow:.0f}°C flow -> factor {hw_learn['dhw_cop_eta']:.2f}")
+        mass_note = self._learn_mass_daily(zone, today)
+        if mass_note:
+            self._save_json("thermal_learning_state.json", self.thermal_learning_state)
+            self._log_decision("GridWarm: thermal mass learned", mass_note)
         if notes:
             self._save_json("thermal_learning_state.json", self.thermal_learning_state)
             self._log_decision("GridWarm: COP model calibrated", "Last 7 days from the unit's meters: " + "; ".join(notes))
         self._publish_cop(today, cfg)
+
+    def _learn_mass_daily(self, zone, today, days=7):
+        """The house's thermal mass from the last week's metered heating
+        (core/flow_control.py mass_from_daily_heat): each complete day's
+        heating kWh from the unit's counters, the day's mean outdoor
+        temperature, and the day's mean room temperature as GridWarm saw
+        it (the room right now stands in for days from before it kept
+        that). -> a note for the log, or None."""
+        if zone.get("is_tank") or not zone.get("flow_entity"):
+            return None
+        learn = self.thermal_learning_state.setdefault(zone["name"], {})
+        indoor = learn.get("indoor_days") or {}
+        now_temp = learn.get("last_indoor")
+        rows = []
+        for k in [k for k in sorted(self._cop_ledger.get("days") or {}) if k < today.isoformat()][-days:]:
+            day = self._cop_ledger["days"][k]
+            acc = indoor.get(k)
+            ind = acc[0] / acc[1] if acc and acc[1] >= 100 else now_temp
+            out = day["out_all"] / day["hours"] if day.get("hours") else None
+            if day.get("hours", 0) < 20:
+                continue
+            rows.append({"heat_kwh": day["heat"].get("heating", 0.0), "indoor": ind, "outdoor": out})
+        params = zone["params"]
+        mass = core_flow.mass_from_daily_heat(rows, params.heat_loss_degrees, params.heat_loss_watts,
+                                              params.heat_gain_static)
+        if mass is None:
+            return None
+        before = params.thermal_mass_wh_per_c
+        # The first daily figure replaces a starting value outright; after
+        # that each day moves it part of the way.
+        first = not learn.get("mass_from_meters")
+        params.thermal_mass_wh_per_c = mass if first else core_flow.blend(before, mass, alpha=0.3)
+        learn["thermal_mass_wh_per_c"] = params.thermal_mass_wh_per_c
+        learn["mass_from_meters"] = today.isoformat()
+        return (f"{len(rows)} days of metered heating: {before:.0f} -> {params.thermal_mass_wh_per_c:.0f} Wh/°C "
+                f"(this week's figure {mass:.0f})")
 
     def _publish_cop(self, today, cfg):
         """sensor.gridlock_cop: the headline numbers (the tab reads the full
@@ -5465,6 +5505,22 @@ class GridLock(hass.Hass):
             return
         state = self.thermal_learning_state.setdefault(zone["name"], {})
         params = zone["params"]
+        if internal_temp is not None:
+            day_key = now.astimezone(self._local_tz()).date().isoformat()
+            indoor = state.setdefault("indoor_days", {})
+            acc = indoor.setdefault(day_key, [0.0, 0])
+            acc[0] += float(internal_temp)
+            acc[1] += 1
+            for k in sorted(indoor)[:-10]:
+                indoor.pop(k, None)
+            state["last_indoor"] = float(internal_temp)
+            # Learn the thermal mass straight away the first time, rather
+            # than waiting for tomorrow's daily calibration.
+            if not state.get("mass_from_meters") and (self._cop_ledger or {}).get("days"):
+                note = self._learn_mass_daily(zone, now.astimezone(self._local_tz()).date())
+                if note:
+                    self._save_json("thermal_learning_state.json", self.thermal_learning_state)
+                    self._log_decision("GridWarm: thermal mass learned", note)
         thermal_w = (hp["thermal_kw"] or 0.0) * 1000.0
         prior_ts, prior_on = state.get("ts"), state.get("heating_on")
         try:
@@ -5542,10 +5598,10 @@ class GridLock(hass.Hass):
                 except (ValueError, TypeError, KeyError):
                     run_h = 0.0
                 rise = internal_temp - run["start_temp"]
+                # Thermal mass is learned once a day from the metered heat
+                # (_learn_mass_daily); a run's rise is too rare to learn
+                # from when the heating holds the room rather than lifts it.
                 if run_h >= 1.0 and rise >= 0.3:
-                    obs = core_flow.implied_thermal_mass(run["wh"] / run_h, run["loss_wh"] / run_h, rise, run_h)
-                    if obs is not None and 500.0 <= obs <= 50000.0:
-                        params.thermal_mass_wh_per_c = core_flow.blend(params.thermal_mass_wh_per_c, obs, alpha=0.1)
                     run = {"start_ts": now.isoformat(), "start_temp": internal_temp, "wh": 0.0, "loss_wh": 0.0}
             state["heat_run"] = run
         else:

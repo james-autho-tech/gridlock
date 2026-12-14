@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.95.0 - 2026-12-14
+
+### GridWarm
+- Thermal mass learned daily from the unit's metered heating against the day's mean room and outdoor temperatures (was stuck on its 8,000 Wh/°C starting value: low-and-slow heating never lifts the room fast enough for the old run-based learner)
+- Run-based thermal mass learner removed
+- Trust panel: thermal mass source reads "Learned from the metered heat"
+
 ## 3.94.5 - 2026-12-14
 
 ### GridWarm
