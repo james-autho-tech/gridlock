@@ -200,6 +200,38 @@ def mass_from_daily_heat(days, heat_loss_degrees, heat_loss_watts, heat_gain_sta
     return mass
 
 
+def fit_daily_balance(days, heat_loss_degrees, heat_loss_watts, min_days=10):
+    """Thermal mass AND the house's free heat (people, appliances, cooking,
+    sun) from whole days of metered heating: a straight line of the day's
+    average heating power against how much warmer it was inside than out.
+    Per day, heat in = k * diff * mass + heat_loss_watts - gains, so the
+    slope is k * mass and the intercept is heat_loss_watts - gains.
+    -> (mass, gains_w) or None when the days don't pin a line down: too
+    few, too little spread in the weather, or a poor fit."""
+    rows = [d for d in days or [] if d.get("heat_kwh") is not None and d.get("indoor") is not None
+            and d.get("outdoor") is not None and d["heat_kwh"] > 0]
+    if len(rows) < min_days or heat_loss_degrees is None or heat_loss_degrees <= 0:
+        return None
+    xs = [d["indoor"] - d["outdoor"] for d in rows]
+    ys = [d["heat_kwh"] * 1000.0 / 24.0 for d in rows]
+    n = len(rows)
+    mx, my = sum(xs) / n, sum(ys) / n
+    sxx = sum((x - mx) ** 2 for x in xs)
+    if sxx / n < 2.25:  # under 1.5 °C of spread: the slope is guesswork
+        return None
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+    intercept = my - slope * mx
+    ss_tot = sum((y - my) ** 2 for y in ys)
+    ss_res = sum((y - (intercept + slope * x)) ** 2 for x, y in zip(xs, ys))
+    if slope <= 0 or ss_tot <= 0 or 1 - ss_res / ss_tot < 0.3:
+        return None
+    mass = slope / heat_loss_degrees
+    gains = (heat_loss_watts or 0.0) - intercept
+    if not 500.0 <= mass <= 50000.0 or not 0.0 <= gains <= 3000.0:
+        return None
+    return mass, gains
+
+
 def steady_state_loss_w(internal_temp, external_temp, params):
     """Heat the house is losing right now, in watts -- the thermal
     model's own loss formula (core/thermal.py simulate) converted back

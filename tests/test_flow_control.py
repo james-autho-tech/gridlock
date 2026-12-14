@@ -293,3 +293,23 @@ def test_mass_from_daily_heat_needs_enough_days_and_a_real_difference():
     assert core_flow.mass_from_daily_heat(mild, 0.0078, 170.0) is None
     missing = [{"heat_kwh": 60.0, "indoor": None, "outdoor": 5.0}] * 5
     assert core_flow.mass_from_daily_heat(missing, 0.0078, 170.0) is None
+
+
+def test_fit_daily_balance_finds_the_free_heat():
+    # A house losing 270 W/°C with 800 W of free heat and 170 W fixed loss.
+    days = []
+    for i in range(20):
+        out = 4.0 + i * 0.5
+        diff = 19.5 - out
+        heat_w = 270.0 * diff + 170.0 - 800.0
+        days.append({"heat_kwh": heat_w * 24 / 1000.0, "indoor": 19.5, "outdoor": out})
+    mass, gains = core_flow.fit_daily_balance(days, 0.0078, 170.0)
+    assert 34000 <= mass <= 35300
+    assert 780 <= gains <= 820
+
+
+def test_fit_daily_balance_refuses_flat_weather_and_few_days():
+    flat = [{"heat_kwh": 60.0, "indoor": 19.5, "outdoor": 8.0 + (i % 2) * 0.5} for i in range(20)]
+    assert core_flow.fit_daily_balance(flat, 0.0078, 170.0) is None
+    few = [{"heat_kwh": 40.0 + i * 5, "indoor": 19.5, "outdoor": 12.0 - i} for i in range(5)]
+    assert core_flow.fit_daily_balance(few, 0.0078, 170.0) is None

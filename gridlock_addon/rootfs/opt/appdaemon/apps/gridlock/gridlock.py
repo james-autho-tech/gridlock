@@ -5070,6 +5070,8 @@ class GridLock(hass.Hass):
             params.heat_loss_watts = saved["heat_loss_watts"]
         if saved.get("thermal_mass_wh_per_c") is not None:
             params.thermal_mass_wh_per_c = saved["thermal_mass_wh_per_c"]
+        if saved.get("heat_gain_static") is not None:
+            params.heat_gain_static = saved["heat_gain_static"]
         if saved.get("emitter_w_at_dt50") is not None:
             zone["emitter_rated_w_at_dt50"] = saved["emitter_w_at_dt50"]
         # A learnt factor at the 0.8 cap came from counters reading high
@@ -5244,7 +5246,7 @@ class GridLock(hass.Hass):
             self._log_decision("GridWarm: COP model calibrated", "Last 7 days from the unit's meters: " + "; ".join(notes))
         self._publish_cop(today, cfg)
 
-    def _learn_mass_daily(self, zone, today, days=7):
+    def _learn_mass_daily(self, zone, today, days=7, fit_days=30):
         """The house's thermal mass from the last week's metered heating
         (core/flow_control.py mass_from_daily_heat): each complete day's
         heating kWh from the unit's counters, the day's mean outdoor
@@ -5256,18 +5258,32 @@ class GridLock(hass.Hass):
         learn = self.thermal_learning_state.setdefault(zone["name"], {})
         indoor = learn.get("indoor_days") or {}
         now_temp = learn.get("last_indoor")
-        rows = []
-        for k in [k for k in sorted(self._cop_ledger.get("days") or {}) if k < today.isoformat()][-days:]:
+        all_rows = []
+        for k in [k for k in sorted(self._cop_ledger.get("days") or {}) if k < today.isoformat()][-fit_days:]:
             day = self._cop_ledger["days"][k]
             acc = indoor.get(k)
             ind = acc[0] / acc[1] if acc and acc[1] >= 100 else now_temp
             out = day["out_all"] / day["hours"] if day.get("hours") else None
             if day.get("hours", 0) < 20:
                 continue
-            rows.append({"heat_kwh": day["heat"].get("heating", 0.0), "indoor": ind, "outdoor": out})
+            all_rows.append({"heat_kwh": day["heat"].get("heating", 0.0), "indoor": ind, "outdoor": out})
+        rows = all_rows[-days:]
         params = zone["params"]
-        mass = core_flow.mass_from_daily_heat(rows, params.heat_loss_degrees, params.heat_loss_watts,
-                                              params.heat_gain_static)
+        # A month of days gives a line: its slope is the heat loss, and where
+        # it crosses zero is the free heat (people, appliances, cooking). With
+        # too few or too similar days, keep the free heat and fit the mass.
+        fit = core_flow.fit_daily_balance(all_rows, params.heat_loss_degrees, params.heat_loss_watts)
+        gains_note = ''
+        if fit is not None:
+            mass, gains = fit
+            g_before = params.heat_gain_static
+            params.heat_gain_static = gains if not learn.get("gains_from_meters") else core_flow.blend(g_before, gains, alpha=0.3)
+            learn["heat_gain_static"] = params.heat_gain_static
+            learn["gains_from_meters"] = today.isoformat()
+            gains_note = f"; free heat {g_before:.0f} -> {params.heat_gain_static:.0f} W ({len(all_rows)} days)"
+        else:
+            mass = core_flow.mass_from_daily_heat(rows, params.heat_loss_degrees, params.heat_loss_watts,
+                                                  params.heat_gain_static)
         if mass is None:
             return None
         before = params.thermal_mass_wh_per_c
@@ -5277,8 +5293,8 @@ class GridLock(hass.Hass):
         params.thermal_mass_wh_per_c = mass if first else core_flow.blend(before, mass, alpha=0.3)
         learn["thermal_mass_wh_per_c"] = params.thermal_mass_wh_per_c
         learn["mass_from_meters"] = today.isoformat()
-        return (f"{len(rows)} days of metered heating: {before:.0f} -> {params.thermal_mass_wh_per_c:.0f} Wh/°C "
-                f"(this week's figure {mass:.0f})")
+        return (f"metered heating: thermal mass {before:.0f} -> {params.thermal_mass_wh_per_c:.0f} Wh/°C "
+                f"(this fit {mass:.0f}){gains_note}")
 
     def _publish_cop(self, today, cfg):
         """sensor.gridlock_cop: the headline numbers (the tab reads the full
@@ -5514,9 +5530,14 @@ class GridLock(hass.Hass):
             for k in sorted(indoor)[:-10]:
                 indoor.pop(k, None)
             state["last_indoor"] = float(internal_temp)
-            # Learn the thermal mass straight away the first time, rather
-            # than waiting for tomorrow's daily calibration.
-            if not state.get("mass_from_meters") and (self._cop_ledger or {}).get("days"):
+            # Learn the thermal mass (and the free heat) straight away the
+            # first time, rather than waiting for tomorrow's daily
+            # calibration. Once per start, so a fit that can't settle yet
+            # isn't re-blended every tick.
+            tried = self.__dict__.setdefault("_gains_tried", set())
+            if (not (state.get("mass_from_meters") and state.get("gains_from_meters"))
+                    and zone["name"] not in tried and (self._cop_ledger or {}).get("days")):
+                tried.add(zone["name"])
                 note = self._learn_mass_daily(zone, now.astimezone(self._local_tz()).date())
                 if note:
                     self._save_json("thermal_learning_state.json", self.thermal_learning_state)
@@ -6737,7 +6758,10 @@ class GridLock(hass.Hass):
                 watts = watts_total + params.heat_gain_static   # the fit's intercept is net of gains
                 if 0.002 <= degrees <= 0.08 and 0.0 <= watts <= 1500.0:
                     params.heat_loss_degrees = core_thermal.blend_learned_value(params.heat_loss_degrees, degrees, alpha=0.2)
-                    params.heat_loss_watts = core_thermal.blend_learned_value(params.heat_loss_watts, watts, alpha=0.2)
+                    # Once the meters have measured the free heat they own the fixed
+                    # part of the loss; cool-downs can't tell it apart from the gains.
+                    if not state.get("gains_from_meters"):
+                        params.heat_loss_watts = core_thermal.blend_learned_value(params.heat_loss_watts, watts, alpha=0.2)
             else:
                 implied = (new_obs["rate"] - (params.heat_loss_watts - params.heat_gain_static) / mass) / new_obs["diff"]
                 implied = min(0.08, max(0.002, implied))
@@ -6891,6 +6915,8 @@ class GridLock(hass.Hass):
                 "config_cop_eta": round(zone["config_cop_eta"], 3),
                 "learned_thermal_mass": round(zone["params"].thermal_mass_wh_per_c, 0),
                 "config_thermal_mass": round(zone["config_thermal_mass_wh_per_c"], 0),
+                "learned_gain_w": round(zone["params"].heat_gain_static or 0.0, 0),
+                "gain_from_meters": self.thermal_learning_state.get(zone["name"], {}).get("gains_from_meters"),
                 "learned_min_output_w": round(zone["params"].heat_min_power or 0.0, 0),
                 "measured_runs": (self.thermal_learning_state.get(zone["name"], {}).get("cop_runs") or [])[-10:],
                 "min_output_learned": "yes" if self.thermal_learning_state.get(zone["name"], {}).get("min_output_w") else "no",

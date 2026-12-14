@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.97.0 - 2026-12-14
+
+### GridWarm
+- Learns the house's free heat (people, appliances, cooking) and thermal mass together from a month of metered heating against the weather
+- Learned free heat survives restarts and settings saves; cool-downs stop overriding the fixed loss once the meters have measured it
+- Trust panel: free heat row
+
 ## 3.96.1 - 2026-12-14
 
 ### GridWarm

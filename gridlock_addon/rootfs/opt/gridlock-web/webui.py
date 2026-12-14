@@ -2430,6 +2430,7 @@ function renderPlanTrust(z, d) {
   const weekCop = (z.cop_breakdown || {}).week;
   const table = `<table class="gw-model"><thead><tr><th>Value</th><th style="text-align:right">Now</th><th>Source</th></tr></thead><tbody>
     ${row('Thermal mass', `${Number(z.learned_thermal_mass).toLocaleString()} Wh/°C`, same(z.learned_thermal_mass, z.config_thermal_mass) ? 'Starting value, not learned yet' : 'Learned from the metered heat', !same(z.learned_thermal_mass, z.config_thermal_mass))}
+    ${z.learned_gain_w != null ? row('Free heat (people, appliances, cooking)', `${Number(z.learned_gain_w).toLocaleString()} W`, z.gain_from_meters ? 'Learned from a month of metered heat' : 'Starting value: needs about 10 days with different weather', !!z.gain_from_meters) : ''}
     ${row('Heat loss', `${z.learned_heat_loss_degrees} °C/h/°C`, obs ? `Learned, ${obs} cool-downs` : 'Starting value, not learned yet', obs > 0)}
     ${row('Radiators', `${Number(z.learned_emitter_w_at_dt50).toLocaleString()} W`, same(z.learned_emitter_w_at_dt50, z.config_emitter_w_at_dt50) ? 'Starting value, not learned yet' : 'Learned', !same(z.learned_emitter_w_at_dt50, z.config_emitter_w_at_dt50))}
     ${row('COP factor', n1(z.learned_cop_eta, 2), !same(z.learned_cop_eta * 100, z.config_cop_eta * 100) ? "From the unit's meters" : weekCop ? `Starting value: the meters' COP ${n1(weekCop, 1)} is beyond what the model allows` : 'Starting value', !same(z.learned_cop_eta * 100, z.config_cop_eta * 100))}
