@@ -1266,6 +1266,19 @@ PAGE = r"""<!doctype html>
   .gw-marks { position:relative; height:22px; }
   .gw-mark { position:absolute; top:2px; transform:translateX(-50%); font-size:13px; white-space:nowrap; }
   .gw-ticks { display:flex; justify-content:space-between; font-size:12px; color:var(--dim); border-top:1px solid var(--line); padding-top:6px; }
+  .gw-hdr-gap { width:22px; }
+  .gw-track-note { position:absolute; right:8px; top:50%; transform:translateY(-50%); }
+  .gw-hp { margin-top:24px; padding-top:20px; border-top:1px solid var(--line); display:flex; flex-direction:column; gap:10px; }
+  .gw-lane { position:relative; height:18px; background:var(--panel); }
+  .gw-grid-24 { row-gap:8px; }
+  .gw-alert { border-top:1px solid var(--line); border-bottom:1px solid var(--line); padding:12px 0; margin-top:6px; }
+  .gw-alert summary { cursor:pointer; display:flex; gap:12px; align-items:baseline; list-style:none; }
+  .gw-alert summary::-webkit-details-marker { display:none; }
+  .gw-alert summary > span:last-child { display:flex; flex-direction:column; gap:2px; }
+  .gw-alert-dot { width:8px; height:8px; background:var(--amber); flex:none; }
+  .gw-alert table { margin-top:10px; }
+  .gw-folds { margin-top:20px; }
+  .gw-folds details { border-bottom:1px solid var(--line); padding-bottom:12px; }
   .gw-trust { display:flex; flex-wrap:wrap; gap:40px; margin-top:24px; padding-top:20px; border-top:1px solid var(--line); }
   .gw-trust > div { flex:1 1 380px; min-width:0; }
   .gw-verdict { border-left:2px solid var(--dim); padding:4px 0 4px 14px; display:flex; flex-direction:column; gap:4px; font-size:15px; }
@@ -1821,7 +1834,7 @@ function houseStatusPill(z, d) {
   if (!c) return '<span class="gl-pill gl-pill-eco">Predict only</span>';
   if (d.gridwarm_control_mode !== 'active') return '<span class="gl-pill gl-pill-eco">Read only, not commanding</span>';
   const st = c.status || (c.paused ? 'paused' : (c.blocked && c.blocked.length) ? 'blocked' : c.rejected ? 'rejected' : c.commanded ? 'heating' : 'pending');
-  if (st === 'paused') return '<span class="gl-pill gl-pill-eco">⏸️ Paused</span>';
+  if (st === 'paused') return '<span class="gl-pill gl-pill-eco">Paused</span>';
   if (st === 'blocked') return '<span class="gl-pill gl-pill-bypass">Blocked</span>';
   if (st === 'rejected') return '<span class="gl-pill gl-pill-storm">Reverted by the unit</span>';
   if (st === 'heating') {
@@ -1957,6 +1970,22 @@ function renderHotWaterSettings(hw) {
       </div>
       <div style="margin-top:12px"><button class="gl-btn-sm" onclick="hwReset()">Reset to defaults</button></div>
     </details>`;
+}
+// Hot water's status, fixes and pause, for the line under the GridWarm
+// title: the run itself is a row on the heating schedule, so the tank no
+// longer gets its own section when there's a schedule to put it on.
+function renderHotWaterInline(d) {
+  const z = (d.thermal_zones || []).find(x => x.dhw);
+  if (!z) return '';
+  const c = z.control || {};
+  const pauseBtn = c.pause_helper
+    ? (c.paused && d.gridwarm_control_mode === 'active'
+        ? `<button class="gl-btn-sm" onclick="setGridwarmPause('${c.pause_helper}', false)">Resume</button>`
+        : `<button class="gl-btn-sm" onclick="setGridwarmPause('${c.pause_helper}', true)">Pause</button>`)
+    : '';
+  const fixes = (c.blocked_items || []).map(b =>
+    `<button class="gl-btn-sm" onclick="fixRequirement('${esc(b.entity)}', '${esc(b.state)}')">Fix: ${esc(b.entity.split('.').pop().replace(/^loft_heatpump_controller_/, '').replace(/_/g, ' '))} → ${esc(b.state)}</button>`).join(' ');
+  return `<span class="gw-hdr-gap"></span><span style="color:var(--ink);font-weight:600">${esc(z.name)}</span>${houseStatusPill(z, d)}${fixes}${pauseBtn}`;
 }
 function renderHotWaterHero(d) {
   const z = (d.thermal_zones || []).find(x => x.dhw);
@@ -2151,6 +2180,7 @@ function renderHouseHero(d) {
       ${houseStatusPill(z, d)}
       ${fixes}
       ${pauseBtn}
+      ${f && f.plan && f.plan.length ? renderHotWaterInline(d) : ''}
     </div>
     ${c.blocked && c.blocked.length ? `<div class="gl-sub" style="color:var(--amber);margin-top:4px">${esc(c.blocked.join(' · '))}</div>` : ''}
     <div class="gl-hero">${roomTile}${targetTile}${flowTile}${hpTile}${planTile}</div>
@@ -2219,6 +2249,19 @@ function renderHeatSchedule(z, d) {
   const block = (r, bg, title, sub) => `<div class="gw-block" style="left:${pct(r.start)};width:${pct(r.end - r.start)};background:${bg}" title="${esc(title)}${sub ? ', ' + esc(sub) : ''}"><div class="num">${esc(title)}</div>${sub ? `<div>${esc(sub)}</div>` : ''}</div>`;
   const hws = d.hot_water_settings || {};
   const hwSub = hws.night_target ? `Tank to ${n1(hws.night_target, 0)} °C` : 'Hot water';
+  const tz = (d.thermal_zones || []).find(x => x.dhw);
+  const tankNow = tz && tz.current_temp !== null && tz.current_temp !== undefined ? `<div class="lbl">tank ${n1(tz.current_temp)} °C now</div>` : '';
+  const lgx = (tz && tz.dhw && tz.dhw.legionella) || {};
+  let lgNote = '';
+  if (lgx.enabled) {
+    if (lgx.phase === 'heating' || lgx.phase === 'holding') lgNote = `legionella cycle running, ${n1(lgx.temp, 0)} °C`;
+    else if (lgx.phase === 'due') lgNote = `legionella cycle due, next run heats to ${n1(lgx.temp, 0)} °C`;
+    else if (lgx.last_done) {
+      const ago = Math.floor((Date.now() - new Date(lgx.last_done).getTime()) / 86400000);
+      const due = lgx.next_due ? new Date(lgx.next_due).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('/', '-') : '';
+      lgNote = `legionella done ${ago === 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`}${due ? `, next ${due}` : ''}${lgx.last_failed ? ', last attempt didn’t finish' : ''}`;
+    }
+  }
   const priceRow = priceRuns.map(r => `<div class="gw-price" style="left:${pct(r.start)};width:${pct(r.end - r.start)};background:${r.cheap ? 'var(--cyan)' : 'var(--amber)'}"><span class="num">${n1(r.price, 1)}p${r.cheap ? `, ${endTime(r.start)} to ${endTime(r.end)}` : ''}</span></div>`).join('');
   const iMax = temps.indexOf(Math.max(...temps));
   const marks = [...new Set([0, iMax, Math.round((iMax + n - 1) / 2), n - 1])].sort((a, b) => a - b)
@@ -2232,7 +2275,7 @@ function renderHeatSchedule(z, d) {
       <div class="gw-grid">
         <div class="lbl">Price</div><div class="gw-track gw-track-price">${priceRow}</div>
         <div class="gw-row-l">House heating</div><div class="gw-track">${heatRuns.map(r => block(r, r.cheap ? 'var(--cyan)' : 'var(--amber)', r.label, r.what)).join('') || '<div class="lbl" style="padding:18px 8px">nothing planned</div>'}</div>
-        <div class="gw-row-l">Hot water</div><div class="gw-track">${hwRuns.map(r => block(r, 'var(--violet)', `${endTime(r.start)} to ${endTime(r.end)}`, hwSub)).join('') || '<div class="lbl" style="padding:18px 8px">no run planned</div>'}</div>
+        <div class="gw-row-l">Hot water${tankNow}</div><div class="gw-track">${hwRuns.map(r => block(r, 'var(--violet)', `${endTime(r.start)} to ${endTime(r.end)}`, hwSub)).join('') || '<div class="lbl" style="padding:18px 8px">no run planned</div>'}${lgNote ? `<div class="lbl gw-track-note">${esc(lgNote)}</div>` : ''}</div>
         <div class="lbl">Room, expected</div><div class="gw-marks">${marks}</div>
         <div></div><div class="num gw-ticks">${ticks.join('')}</div>
       </div>
@@ -3991,8 +4034,9 @@ function renderHeatpumpDiagnostics(diagRaw) {
         </div>`).join('')
     : '<div style="color:var(--dim)">None detected, every watched entity has only ever reported its own state, never been externally commanded.</div>';
   return `
-    <div class="gl-wrap">
-      <div class="gl-h">Heat pump activity ${toggle}</div>
+    <details ${diagOpen ? 'open' : ''} ontoggle="diagOpen = this.open">
+      <summary style="cursor:pointer;color:var(--ink);font-weight:600;margin-top:14px">All heat pump readings <span class="lbl" style="font-weight:400;margin-left:8px">${Object.keys(allLive).length} values from the controller, for when something looks wrong</span></summary>
+      <div style="margin:10px 0">${toggle}</div>
       <div class="gl-sub">Watching ${diag.watched_entities.length} entit${diag.watched_entities.length === 1 ? 'y' : 'ies'}, temperature vs what it was doing, live status, and any external command (a service call from something other than GridLock), so "why did my heat pump just do that" doesn't need a manually-exported log.</div>
       ${tempChart ? `<div class="lbl" style="margin:12px 0 6px">Temperature vs activity (last 24h)</div>${tempChart}` : ''}
       <div class="lbl" style="margin:16px 0 6px">${tempChart ? 'Activity' : "Today's activity (when it turned on/off)"}</div>
@@ -4001,7 +4045,92 @@ function renderHeatpumpDiagnostics(diagRaw) {
       ${liveHtml}
       <div class="lbl" style="margin:16px 0 6px">External commands detected</div>
       ${eventsHtml}
-    </div>`;
+    </details>`;
+}
+let diagOpen = false;
+let gwAlertOpen = false;
+function gwHasSchedule(d) {
+  const z = (d.thermal_zones || []).find(x => x.target_editable && !x.dhw);
+  return !!(z && z.flow && z.flow.plan && z.flow.plan.length);
+}
+// The heat pump in one row of figures, its last 24 hours as three bars
+// (compressor, hot water, immersion), and one line when something other
+// than GridLock has been changing it. The raw register dump is folded
+// away under "All heat pump readings".
+function renderHeatpumpSummary(d) {
+  const z = (d.thermal_zones || []).find(x => x.target_editable && !x.dhw);
+  if (!z) return '';
+  const hp = z.hp || {};
+  const diag = d.heatpump_diagnostics || {};
+  const live = diag.live_status || {};
+  const sessions = diag.sessions || {};
+  const find = (re) => Object.keys(live).find(e => re.test(e));
+  const val = (re) => { const e = find(re); return e ? String(live[e].state) : null; };
+  const n1 = (v, dp = 1) => (v === null || v === undefined || Number.isNaN(Number(v))) ? '-' : Number(v).toFixed(dp);
+  const doing = hpDoing(z);
+  const faultCode = val(/current_fault_error_code$/);
+  const faultText = val(/current_fault_error_code_description$/);
+  const hasFault = faultCode && !/^(ok|none|0|unknown|unavailable)$/i.test(faultCode);
+  const defrost = hp.defrost === 'yes';
+  const b = z.cop_breakdown || {};
+  const cop = b.week ? ['COP, last week', b.week] : b.lifetime ? ['COP, lifetime', b.lifetime] : hp.live_cop ? ['COP, lifetime', hp.live_cop] : null;
+  const fig = (lbl, v, color, sub) => `<div class="gw-fig"><div class="lbl">${lbl}</div><div class="val${/^[-0-9]/.test(v) ? ' num' : ''}"${color ? ` style="color:${color}"` : ''}>${v}</div>${sub ? `<div class="lbl">${esc(sub)}</div>` : ''}</div>`;
+  const figs = `<div class="gw-figs">
+    ${fig('Doing', esc(doing ? doing.label : '-'))}
+    ${hp.compressor_hz !== undefined && hp.compressor_hz !== null ? fig('Compressor', `${n1(hp.compressor_hz, 0)} Hz`) : ''}
+    ${fig('Flow out / back', `${n1(hp.flow_temp, 0)} / ${n1(hp.return_temp, 0)} °C`)}
+    ${fig('Outside', `${n1(z.external_temp, 0)} °C`)}
+    ${cop ? fig(cop[0], n1(cop[1], 2), 'var(--green)') : ''}
+    ${fig(hasFault ? 'Fault' : 'Defrost, faults', hasFault ? esc(faultCode) : defrost ? 'Defrosting' : 'None', hasFault ? 'var(--red)' : defrost ? 'var(--amber)' : 'var(--green)', hasFault ? (faultText || '') : '')}
+  </div>`;
+  // Last 24 hours, three lanes on one shared axis.
+  const end = Date.now(), start = end - 24 * 3600 * 1000;
+  const pos = t => Math.max(0, Math.min(100, (t - start) / (end - start) * 100));
+  const lane = (label, re, onRe, color) => {
+    const e = Object.keys(sessions).find(k => re.test(k));
+    if (!e) return '';
+    const segs = sessions[e].filter(sg => onRe.test(String(sg.state))).map(sg => {
+      const a = pos(new Date(sg.start).getTime()), z2 = pos(sg.end ? new Date(sg.end).getTime() : end);
+      const w = Math.max(z2 - a, 0.25);
+      return `<div style="position:absolute;left:${a.toFixed(2)}%;width:${w.toFixed(2)}%;top:0;bottom:0;background:${color}" title="${esc(label)}: ${esc(gwHhmm(sg.start))} to ${sg.end ? esc(gwHhmm(sg.end)) : 'now'}"></div>`;
+    }).join('');
+    return `<div class="gw-row-l">${label}</div><div class="gw-lane">${segs}</div>`;
+  };
+  const lanes = [
+    lane('Compressor', /compressor_running$/, /^on$/i, 'var(--green)'),
+    lane('Hot water', /power_dhw_t5s$/, /^on$/i, 'var(--violet)'),
+    lane('Immersion', /electric_heater_tbh$/, /^on$/i, 'var(--red)'),
+  ].join('');
+  const ticks = [];
+  const H = 3600 * 1000;
+  for (let t = Math.ceil(start / H) * H; t <= end; t += H) {
+    if (new Date(t).getHours() % 4) continue;
+    const at = pos(t);
+    ticks.push(`<span style="position:absolute;left:${at.toFixed(2)}%;${at > 94 ? 'transform:translateX(-100%)' : at > 3 ? 'transform:translateX(-50%)' : ''}">${gwHhmm(new Date(t).toISOString())}</span>`);
+  }
+  const timeline = lanes ? `<div class="lbl" style="margin:14px 0 6px">Last 24 hours</div>
+    <div class="gw-grid gw-grid-24">${lanes}<div></div><div class="num lbl" style="position:relative;height:16px">${ticks.join('')}</div></div>` : '';
+  // Changes something other than GridLock made, last 7 days.
+  const week = Date.now() - 7 * 86400000;
+  const ev = (diag.external_events || []).filter(e => new Date(e.ts).getTime() >= week);
+  let alert = '';
+  if (ev.length) {
+    const byEnt = {};
+    ev.forEach(e => { (byEnt[e.entity_id] = byEnt[e.entity_id] || []).push(e); });
+    const name = eid => /dhw_tank_temperature/.test(eid) ? 'the tank target'
+      : /set_water_temperature_t1s/.test(eid) ? 'the flow temperature'
+      : /disinfect/.test(eid) ? 'the disinfect setting'
+      : 'the ' + ((live[eid] || {}).name || eid.split('.').pop()).replace(/^Heatpump Controller /i, '').replace(/_/g, ' ').toLowerCase();
+    const top = Object.entries(byEnt).sort((a, b2) => b2[1].length - a[1].length)[0];
+    const last = ev[ev.length - 1];
+    const vals = [...new Set(top[1].map(e => e.value).filter(v => v !== null && v !== undefined))].sort((a, b2) => a - b2);
+    const when = t => new Date(t).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }).replace(',', '');
+    const rows = ev.slice().reverse().map(e => `<tr><td class="num">${esc(when(e.ts))}</td><td>${esc(name(e.entity_id))}</td><td>${esc(e.domain)}.${esc(e.service)}${e.value !== null && e.value !== undefined ? ` to ${esc(String(e.value))}` : ''}</td></tr>`).join('');
+    alert = `<details class="gw-alert" ${gwAlertOpen ? 'open' : ''} ontoggle="gwAlertOpen = this.open"><summary><span class="gw-alert-dot"></span><span><span>Something other than GridLock changed ${esc(name(top[0]))} ${top[1].length} time${top[1].length === 1 ? '' : 's'} this week${Object.keys(byEnt).length > 1 ? `, and ${Object.keys(byEnt).length - 1} other setting${Object.keys(byEnt).length > 2 ? 's' : ''}` : ''}</span>
+      <span class="lbl">last ${esc(when(last.ts))}${last.value !== null && last.value !== undefined ? `, to ${esc(String(last.value))}` : ''}${vals.length > 1 ? ` (${vals.map(String).join(', ')} seen)` : ''}. Show the list</span></span></summary>
+      <table class="gw-model"><tbody>${rows}</tbody></table></details>`;
+  }
+  return `<div class="gw-hp"><div class="gl-h" style="font-size:15px">Heat pump</div>${figs}${timeline}${alert}</div>`;
 }
 // Shared tick-label row for the flex `.gl-bars` charts - one column per
 // bar so labels line up with renderLoadProfileChart/renderCarbonChart's
@@ -4631,15 +4760,15 @@ async function refresh() {
         </div>
         <div class="gl-sub">Runs the heat pump the efficient way: the lowest flow temperature that meets a least-cost plan for the next day, re-planned every 5 minutes from the room, the weather forecast and the tariff. Read only just predicts; Active sends the commands.${d.engine_version ? ` <span style="opacity:.6">engine v${esc(String(d.engine_version))}</span>` : ''}</div>
         ${renderHouseHero(d)}
-        ${renderHotWaterHero(d)}
+        ${gwHasSchedule(d) ? renderHeatpumpSummary(d) : `${renderHotWaterHero(d)}
         <div class="gl-h" style="margin-top:18px;font-size:13px">All zones</div>
         ${d.thermal_plan_summary ? `<div class="gl-sub" style="color:var(--ink)">${esc(d.thermal_plan_summary)}</div>` : ''}
         ${renderThermalZones(d.thermal_zones)}
-        ${renderHotWaterDraws(d.hot_water_draws)}
-        <div id="gl-sh-host">${d.space_heating_settings ? renderSpaceHeatingSettings(d.space_heating_settings) : ''}</div>
+        ${renderHotWaterDraws(d.hot_water_draws)}`}
+        <div class="gw-folds"><div id="gl-sh-host">${d.space_heating_settings ? renderSpaceHeatingSettings(d.space_heating_settings) : ''}</div>
         <div id="gl-hw-host">${renderHotWaterSettings(d.hot_water_settings)}</div>
+        ${renderHeatpumpDiagnostics(d.heatpump_diagnostics)}</div>
       </div>
-      ${renderHeatpumpDiagnostics(d.heatpump_diagnostics)}
     </div>
     <div class="tab-page" data-tab="warranty">
       ${renderWarranties(d.warranties)}

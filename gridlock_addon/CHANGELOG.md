@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.94.4 - 2026-12-14
+
+### GridWarm
+- Hot water folded into the schedule: status and pause next to the house, tank temperature and legionella on its schedule row; separate hot water section, zones table, rooms chart and shower list removed when the schedule is shown
+- New heat pump row: what it's doing, compressor, flow and return, outside, COP, faults (shows the unit's fault code)
+- Last 24 hours as three bars: compressor, hot water, immersion
+- One line when something other than GridLock changes the heat pump, list behind a click
+- Raw readings, temperature chart and valve bars folded under "All heat pump readings"
+
 ## 3.94.3 - 2026-12-14
 
 ### GridWarm
