@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal Ingress web UI for GridLock — a live status page served
+"""Minimal Ingress web UI for GridLock, a live status page served
 straight out of HA state."""
 
 import glob
@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 # parser directly instead of duplicating the UK/ISO parsing logic here,
 # so the two can never quietly drift apart.
 sys.path.insert(0, "/opt/appdaemon/apps/gridlock")
-from core.warranty import parse_install_date  # noqa: E402 — needs the path insert above first
+from core.warranty import parse_install_date  # noqa: E402, needs the path insert above first
 from core.space_heating import merge_settings as merge_space_heating_settings  # noqa: E402
 from core.space_heating import diff_from_defaults as space_heating_diff  # noqa: E402
 from core import flex_loads as core_flex  # noqa: E402
@@ -400,9 +400,9 @@ def autho_solar_day_list():
 
 
 def ha_get_all_states():
-    """One bulk call instead of one HTTP round-trip per entity —
+    """One bulk call instead of one HTTP round-trip per entity -
     build_status() looks up 20+ entities per request; fetching them
-    individually risked the whole page hanging on "Loading…" if any
+    individually risked the whole page hanging on "Loading..." if any
     single one was slow, since each call carries its own timeout and
     they ran one after another."""
     req = urllib.request.Request(
@@ -437,7 +437,7 @@ def is_on(state_obj):
 def denudge(value, default=0):
     """GridLock's own set_state() override nudges every literal 0 in an
     attributes dict to 1e-9 before publishing (a separate workaround for
-    HA silently dropping true zero attribute values) — round that back
+    HA silently dropping true zero attribute values), round that back
     to a clean 0 for display so a genuinely-zero count doesn't render as
     the literal string "1e-9"."""
     try:
@@ -452,16 +452,16 @@ def denudge(value, default=0):
 # own icon set (Met Office, OpenWeatherMap, etc. all report from this
 # same fixed vocabulary).
 WEATHER_ICONS = {
-    "clear-night": "🌙", "cloudy": "☁️", "fog": "🌫️", "hail": "🌨️",
-    "lightning": "⛈️", "lightning-rainy": "⛈️", "partlycloudy": "⛅",
-    "pouring": "🌧️", "rainy": "🌦️", "snowy": "❄️", "snowy-rainy": "🌨️",
-    "sunny": "☀️", "windy": "💨", "windy-variant": "💨", "exceptional": "⚠️",
+    "clear-night": "Clear", "cloudy": "Cloudy", "fog": "Fog", "hail": "Hail",
+    "lightning": "Thunder", "lightning-rainy": "Thunder", "partlycloudy": "Some cloud",
+    "pouring": "Heavy rain", "rainy": "Rain", "snowy": "Snow", "snowy-rainy": "Sleet",
+    "sunny": "Sunny", "windy": "Windy", "windy-variant": "Windy", "exceptional": "Warning",
 }
 
 
 def find_weather_entity(states):
     """Best-effort discovery of a weather.* entity for the header widget
-    — no gridlock.py/HASensorRegistry involvement needed, webui.py
+   , no gridlock.py/HASensorRegistry involvement needed, webui.py
     already pulls the full state dump for its own purposes."""
     candidates = [eid for eid in states if eid.startswith("weather.")]
     live = [e for e in candidates
@@ -479,7 +479,7 @@ def find_weather_entity(states):
         "temp": attrs.get("temperature"),
         "unit": attrs.get("temperature_unit", "°C"),
         "condition": condition,
-        "icon": WEATHER_ICONS.get(condition, "🌡️"),
+        "icon": WEATHER_ICONS.get(condition, ""),
     }
 
 
@@ -487,7 +487,7 @@ VALID_MODES = ("auto", "eco", "balanced", "max_profit")
 
 
 def ha_call_service(domain_service, entity_id, **data):
-    """POST to HA's services API — same auth/base URL as
+    """POST to HA's services API, same auth/base URL as
     ha_get_all_states, just a write instead of a read. Used only for the
     mode-override segmented control; nothing else in this file writes
     to HA."""
@@ -599,7 +599,7 @@ def build_status():
         "import_p": as_float(imp) * 100,
         "export_p": as_float(exp) * 100,
         "state": status.get("state", "unknown"),
-        "reason": status_attrs.get("reason") or "—",
+        "reason": status_attrs.get("reason") or "-",
         "plan_summary": forecast.get("attributes", {}).get("plan_summary") or "",
         "plan_cost_24h": forecast.get("attributes", {}).get("plan_cost_24h", 0),
         "plan_table": forecast.get("attributes", {}).get("plan_table") or {"columns": [], "rows": []},
@@ -620,7 +620,7 @@ def build_status():
         "carbon_now": as_float(carbon, None),
         "carbon_index": carbon.get("attributes", {}).get("index"),
         "carbon_forecast_data": carbon.get("attributes", {}).get("forecast_data") or [],
-        "best_tariff": compare.get("state", "—"),
+        "best_tariff": compare.get("state", "-"),
         "compare_html": compare.get("attributes", {}).get("compare_html") or "",
         "compare_results": compare.get("attributes", {}).get("results") or [],
         "ev_schedule": compare.get("attributes", {}).get("ev_schedule") or {},
@@ -702,7 +702,7 @@ def build_status():
         "rota_reason": rota.get("attributes", {}).get("reason") or "No rota power cut warnings",
         "rota": rota.get("attributes", {}) or {},
         # None (not "On Grid") when the sensor was never discovered at
-        # all — that's how the header pill knows to hide itself rather
+        # all - that's how the header pill knows to hide itself rather
         # than claim "On Grid" for an install with no way to actually know.
         "grid_state": grid_conn.get("state") if grid_conn else None,
         "grid_reason": (grid_conn or {}).get("attributes", {}).get("raw_state") or "",
@@ -720,7 +720,7 @@ def build_status():
 
 def _edf_perks(status_attrs, get, forecast_attrs):
     """EDF's own loyalty perks for the Alerts tab, read straight from
-    the entities gridlock.py discovered — None when not on EDF, so the
+    the entities gridlock.py discovered, None when not on EDF, so the
     page falls back to the Octopus sessions panel."""
     if status_attrs.get("supplier_domain") != "edf_energy":
         return None
@@ -820,19 +820,30 @@ PAGE = r"""<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GridLock</title>
 <style>
-  :root { --bg:#0b1220; --panel:#111a2c; --line:#1e293b; --ink:#e2e8f0;
-          --dim:#64748b; --cyan:#38bdf8; --green:#34d399; --amber:#fbbf24;
-          --violet:#a78bfa; --red:#f87171; --crimson:#ef4444; }
+  /* Graphite and signal orange. Orange is the accent and means "peak / costs
+     money"; blue is cheap and export; sage is good news (saved, charged);
+     sand is load. Kept to these so a colour always means the same thing. */
+  @font-face { font-family:'IBM Plex Sans'; font-weight:400 600; font-display:swap;
+               src:url('assets/fonts/IBMPlexSans.woff2') format('woff2'); }
+  @font-face { font-family:'IBM Plex Mono'; font-weight:400; font-display:swap;
+               src:url('assets/fonts/IBMPlexMono-400.woff2') format('woff2'); }
+  @font-face { font-family:'IBM Plex Mono'; font-weight:500; font-display:swap;
+               src:url('assets/fonts/IBMPlexMono-500.woff2') format('woff2'); }
+  :root { --bg:#141311; --panel:#1A1916; --line:#2B2824; --ink:#EEEAE3;
+          --dim:#A39D93; --cyan:#8FB8DE; --green:#A5C48F; --amber:#F08A3C;
+          --violet:#D9CBB4; --red:#E5675A; --crimson:#D9473A;
+          --sans:'IBM Plex Sans',system-ui,sans-serif;
+          --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--ink);
-         font-family:system-ui,sans-serif; }
+         font-family:var(--sans); }
   /* ---- layout: section menu on the left, page on the right ---- */
   .gl-shell { display:flex; min-height:100vh; }
   .gl-side { width:196px; flex:0 0 196px; background:var(--panel); border-right:1px solid var(--line);
              position:sticky; top:0; height:100vh; overflow-y:auto; padding:14px 10px 24px;
              display:flex; flex-direction:column; gap:2px; z-index:30; }
   .gl-brand { font-weight:800; letter-spacing:.5px; font-size:15px; color:var(--ink); padding:4px 12px 12px; }
-  .gl-side-h { font-size:10.5px; font-weight:700; letter-spacing:1.6px; text-transform:uppercase;
+  .gl-side-h { font-size:12px; font-weight:700; letter-spacing:1.6px; text-transform:uppercase;
                color:var(--dim); opacity:.75; padding:14px 12px 4px; }
   .gl-main { flex:1; min-width:0; }
   .gl-nav { display:flex; gap:4px; padding:10px 20px; background:var(--panel);
@@ -852,14 +863,14 @@ PAGE = r"""<!doctype html>
     .gl-menu-btn { display:inline-flex; }
   }
   .gl-nav-btn:hover { color:var(--ink); background:rgba(255,255,255,.05); }
-  .gl-nav-btn.active { color:var(--cyan); background:rgba(56,189,248,.12); }
+  .gl-nav-btn.active { color:var(--cyan); background:rgba(143,184,222,.12); }
   .tab-page { padding:20px; }
-  .num { font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  .num { font-family:var(--mono);
          font-variant-numeric:tabular-nums; }
   .gl, .gl-wrap { background:var(--panel); border:1px solid var(--line);
        border-radius:14px; padding:20px 22px; margin-bottom:16px; }
   .gl-eyebrow { display:flex; align-items:center; gap:6px; color:var(--cyan);
-                font-size:11px; font-weight:600; letter-spacing:2.5px;
+                font-size:12px; font-weight:600; letter-spacing:2.5px;
                 text-transform:uppercase; margin-bottom:10px; }
   .gl-top { display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; }
   .gl-state { font-size:26px; font-weight:700; letter-spacing:.5px; }
@@ -870,44 +881,44 @@ PAGE = r"""<!doctype html>
   .gl-reason { color:var(--dim); font-size:14px; }
   .gl-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
              gap:12px; margin-top:18px; }
-  .gl-tile { background:#0b1220; border:1px solid var(--line);
+  .gl-tile { background:#141311; border:1px solid var(--line);
              border-radius:10px; padding:12px 14px; }
-  .gl-tile .lbl { font-size:11px; text-transform:uppercase; letter-spacing:1.2px;
+  .gl-tile .lbl { font-size:12px; text-transform:uppercase; letter-spacing:1.2px;
                   color:var(--dim); margin-bottom:6px; }
   .gl-tile .val { font-size:22px; font-weight:600; }
   .gl-bar { margin-top:16px; }
-  .gl-bar .lbl { font-size:11px; text-transform:uppercase; letter-spacing:1.2px;
+  .gl-bar .lbl { font-size:12px; text-transform:uppercase; letter-spacing:1.2px;
                  color:var(--dim); display:flex; justify-content:space-between; }
-  .gl-track { height:10px; border-radius:6px; background:#0b1220;
+  .gl-track { height:10px; border-radius:6px; background:#141311;
               border:1px solid var(--line); margin-top:6px; position:relative;
               overflow:hidden; }
   .gl-fill { height:100%; border-radius:6px;
-             background:linear-gradient(90deg,#0e7490,var(--green)); }
+             background:var(--ink); }
   .gl-target { position:absolute; top:-2px; bottom:-2px; width:2px;
                background:var(--amber); }
   .gl-h { font-size:12px; letter-spacing:1.6px; text-transform:uppercase;
           color:var(--dim); margin-bottom:10px; }
   .gl-scroll { max-height:520px; overflow-y:auto; overflow-x:auto; }
-  .gl-scroll-mini { max-height:230px; overflow-y:hidden; overflow-x:auto; }
+  .gl-scroll-mini { max-height:290px; overflow-y:hidden; overflow-x:auto; }
   .gl-more-btn { display:block; width:100%; margin-top:12px; padding:9px;
                  background:none; border:1px solid var(--line); border-radius:8px;
                  color:var(--cyan); font-size:12px; font-weight:600; letter-spacing:.3px;
                  cursor:pointer; font-family:inherit; transition:background .15s; }
-  .gl-more-btn:hover { background:rgba(56,189,248,.08); }
+  .gl-more-btn:hover { background:rgba(143,184,222,.08); }
   .gl-bars { display:flex; align-items:flex-end; gap:2px; height:150px;
              margin-top:6px; border-bottom:1px solid var(--line); }
   .gl-bar-col { flex:1; height:100%; display:flex; align-items:flex-end; min-width:2px; }
   .gl-bar-fill { width:100%; min-height:2px; border-radius:2px 2px 0 0;
-                 background:linear-gradient(180deg,var(--amber),rgba(251,191,36,.15)); }
-  .gl-bar-fill-soc { background:linear-gradient(180deg,var(--cyan),rgba(56,189,248,.15)); }
-  .gl-bar-fill-load { background:linear-gradient(180deg,var(--violet),rgba(167,139,250,.15)); }
+                 background:var(--amber); }
+  .gl-bar-fill-soc { background:var(--cyan); }
+  .gl-bar-fill-load { background:var(--violet); }
   /* Same flex/gap shape as .gl-bars/.gl-bar-col above so each labelled
-     column lines up exactly under its own bar — empty columns in
+     column lines up exactly under its own bar, empty columns in
      between just render blank, letting a label's text overflow into
      that free space either side rather than every column needing its
      own (unreadable, 4px-wide) label. */
   .gl-bar-axis { display:flex; gap:2px; margin-top:4px; }
-  .gl-bar-axis-col { flex:1; min-width:2px; font-size:10px; color:var(--dim);
+  .gl-bar-axis-col { flex:1; min-width:2px; font-size:12px; color:var(--dim);
                       text-align:center; white-space:nowrap; overflow:visible; }
   .gl-sub { color:var(--dim); font-size:12px; margin:-4px 0 10px; }
   .gl-combo-svg { width:100%; height:220px; display:block; margin-top:6px; }
@@ -917,16 +928,16 @@ PAGE = r"""<!doctype html>
   .gl-status-row { display:flex; align-items:center; gap:10px; }
   .gl-status-dot { width:10px; height:10px; border-radius:50%; flex:0 0 auto; }
   .gl-sess-row { display:flex; justify-content:space-between; gap:12px; font-size:13px;
-                 padding:7px 0; border-bottom:1px solid #14203a; }
-  .gl-sess-row .code { color:var(--dim); font-size:11px; }
+                 padding:7px 0; border-bottom:1px solid #22201C; }
+  .gl-sess-row .code { color:var(--dim); font-size:12px; }
   .flow-wrap { display:flex; justify-content:center; padding:12px 0; }
   .flow-svg { width:100%; max-width:920px; height:auto; }
-  .flow-line { fill:none; stroke:#1e293b; stroke-width:2; }
+  .flow-line { fill:none; stroke:#2B2824; stroke-width:2; }
   .flow-line.active { stroke-width:3; filter:drop-shadow(0 0 3px currentColor); }
   .flow-dot { filter:drop-shadow(0 0 6px currentColor); }
   .flow-cable { fill:none; stroke-width:1.5; opacity:.35; }
   .flow-cable.active { opacity:.9; }
-  .flow-cable.bypass { stroke:#fb923c !important; animation:flowwarn 1.3s ease-in-out infinite; }
+  .flow-cable.bypass { stroke:#E5675A !important; animation:flowwarn 1.3s ease-in-out infinite; }
   .flow-pulse { filter:drop-shadow(0 0 4px currentColor); }
   .flow-hub { fill:var(--line); }
   .flow-hub.active { fill:var(--ink); filter:drop-shadow(0 0 5px var(--ink)); }
@@ -937,130 +948,130 @@ PAGE = r"""<!doctype html>
     50% { filter:drop-shadow(0 0 12px currentColor); }
   }
   .flow-node text.icon { font-size:24px; text-anchor:middle; dominant-baseline:central; }
-  .flow-node text.label { font-size:10px; letter-spacing:1.5px; text-transform:uppercase;
+  .flow-node text.label { font-size:12px; letter-spacing:1.5px; text-transform:uppercase;
                            fill:var(--dim); text-anchor:middle; }
   .flow-node text.val { font-size:14px; font-weight:600; text-anchor:middle; font-variant-numeric:tabular-nums; }
   .gl-ent-list { display:flex; flex-direction:column; gap:6px; }
   .gl-ent-row { display:flex; align-items:baseline; gap:8px; font-size:13px;
-                padding:4px 0; border-bottom:1px solid #14203a; }
+                padding:4px 0; border-bottom:1px solid #22201C; }
   .gl-ent-dot { width:7px; height:7px; border-radius:50%; flex:0 0 auto; }
   .gl-ent-label { color:var(--dim); flex:0 0 150px; }
-  .gl-ent-id { color:#cbd5e1; font-size:12px; word-break:break-all; }
+  .gl-ent-id { color:#D6D0C6; font-size:12px; word-break:break-all; }
   .gl-log-list { display:flex; flex-direction:column; gap:2px; }
   .gl-log-row { display:flex; align-items:baseline; gap:12px; font-size:13px;
-                padding:8px 0; border-bottom:1px solid #14203a; }
+                padding:8px 0; border-bottom:1px solid #22201C; }
   .gl-log-dot { width:8px; height:8px; border-radius:50%; flex:0 0 auto;
                 margin-top:5px; }
   .gl-log-ts { color:var(--dim); flex:0 0 148px; font-size:12px; }
   .gl-log-state { flex:0 0 200px; font-weight:600; }
-  .gl-log-reason { color:#cbd5e1; }
+  .gl-log-reason { color:#D6D0C6; }
   table.gridlock-plan { width:100%; border-collapse:collapse; font-size:13px;
-          font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+          font-family:var(--mono); }
   table.gridlock-plan th { position:sticky; top:0; background:var(--panel);
-          color:var(--dim); font-size:11px; letter-spacing:1.2px;
+          color:var(--dim); font-size:12px; letter-spacing:1.2px;
           text-transform:uppercase; text-align:left; padding:8px 10px;
-          border-bottom:1px solid #334155; }
-  table.gridlock-plan td { padding:7px 10px; border-bottom:1px solid #14203a;
-          color:#cbd5e1; }
+          border-bottom:1px solid #3A3630; }
+  table.gridlock-plan td { padding:7px 10px; border-bottom:1px solid #22201C;
+          color:#D6D0C6; }
   table.gridlock-plan tr:first-child td { color:var(--green); font-weight:700; }
 
   /* ---- header: mode segmented control + weather widget ---- */
   .gl-nav { flex-wrap:wrap; justify-content:space-between; row-gap:8px; }
   .gl-nav-right { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
-  .gl-segmented { display:flex; background:#0b1220; border:1px solid var(--line);
+  .gl-segmented { display:flex; background:#141311; border:1px solid var(--line);
                   border-radius:6px; padding:3px; gap:2px; }
-  .gl-seg-btn { background:none; border:none; color:var(--dim); font-size:11px;
+  .gl-seg-btn { background:none; border:none; color:var(--dim); font-size:12px;
                 font-weight:700; letter-spacing:.6px; padding:7px 12px; border-radius:4px;
                 cursor:pointer; font-family:inherit; transition:background .15s,color .15s; }
   .gl-seg-btn:hover { color:var(--ink); }
-  .gl-seg-btn.active[data-mode="eco"] { background:rgba(52,211,153,.18); color:var(--green); }
-  .gl-seg-btn.active[data-mode="balanced"] { background:rgba(56,189,248,.18); color:var(--cyan); }
-  .gl-seg-btn.active[data-mode="max_profit"] { background:rgba(167,139,250,.18); color:var(--violet); }
-  .gl-seg-btn.active[data-mode="read_only"] { background:rgba(148,163,184,.18); color:var(--dim); }
-  .gl-seg-btn.active[data-mode="active"] { background:rgba(248,113,113,.18); color:var(--red); }
+  .gl-seg-btn.active[data-mode="eco"] { background:rgba(165,196,143,.18); color:var(--green); }
+  .gl-seg-btn.active[data-mode="balanced"] { background:rgba(143,184,222,.18); color:var(--cyan); }
+  .gl-seg-btn.active[data-mode="max_profit"] { background:rgba(217,203,180,.18); color:var(--violet); }
+  .gl-seg-btn.active[data-mode="read_only"] { background:rgba(163,157,147,.18); color:var(--dim); }
+  .gl-seg-btn.active[data-mode="active"] { background:rgba(229,103,90,.18); color:var(--red); }
   .gl-seg-btn:disabled { opacity:.5; cursor:wait; }
   .gl-btn-sm { background:rgba(255,255,255,.06); border:1px solid var(--line); color:var(--ink);
-               font-size:11px; padding:3px 9px; border-radius:6px; cursor:pointer;
+               font-size:12px; padding:3px 9px; border-radius:6px; cursor:pointer;
                font-family:inherit; margin-left:6px; }
   .gl-btn-sm:hover { background:rgba(255,255,255,.12); }
-  .gl-inp { background:#0b1220; border:1px solid var(--line); color:var(--ink); border-radius:6px;
+  .gl-inp { background:#141311; border:1px solid var(--line); color:var(--ink); border-radius:6px;
             padding:6px 8px; font-family:inherit; font-size:12px; }
   .gl-sh-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(280px, 1fr)); gap:10px 16px; }
-  .gl-sh-grid .lbl { font-size:10px; margin-bottom:3px; }
+  .gl-sh-grid .lbl { font-size:12px; margin-bottom:3px; }
   .gl-sh-grid input, .gl-sh-grid select { width:100%; box-sizing:border-box; }
   .gl-sh-grid input[type=number] { max-width:140px; }
   .gl-sh-section { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
   .gl-sh-section > .gl-sh-title { color:var(--ink); font-weight:600; font-size:13px; margin-bottom:2px; }
   .gl-hero { display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:10px; margin-top:12px; }
   .gl-chart { display:grid; grid-template-columns:38px 1fr 44px; align-items:stretch; }
-  .gl-chart-axis { position:relative; font-size:10px; color:var(--dim); }
+  .gl-chart-axis { position:relative; font-size:12px; color:var(--dim); }
   .gl-chart-axis span { position:absolute; transform:translateY(-50%); white-space:nowrap; }
   .gl-chart-axis.left span { right:6px; }
   .gl-chart-axis.right span { left:6px; }
   .gl-chart-x { display:grid; grid-template-columns:38px 1fr 44px; }
   .gl-chart-x .gl-bar-axis { margin-top:2px; }
-  .gl-chart-sub { font-size:10px; color:var(--amber); opacity:.85; }
+  .gl-chart-sub { font-size:12px; color:var(--amber); opacity:.85; }
   .gl-hero .gl-tile .val { font-size:22px; }
-  .gl-hero .sub { color:var(--dim); font-size:11px; margin-top:3px; }
+  .gl-hero .sub { color:var(--dim); font-size:12px; margin-top:3px; }
   .gl-stepper { display:inline-flex; gap:4px; margin-left:8px; vertical-align:middle; }
   .gl-stepper button { width:26px; height:26px; border-radius:6px; border:1px solid var(--line); background:rgba(255,255,255,.06); color:var(--ink); cursor:pointer; font-size:15px; line-height:1; }
   .gl-stepper button:hover { background:rgba(255,255,255,.12); }
   .gl-weather { display:flex; align-items:center; gap:12px; font-size:12px; color:var(--dim); }
   .gl-weather .temp { font-size:15px; font-weight:700; color:var(--ink); }
-  .gl-weather-icon { font-size:18px; }
+  .gl-weather-icon { font-size:13px; color:var(--ink); }
   .gl-solar-pill, .gl-storm-pill { display:inline-flex; align-items:center; gap:5px;
-                 padding:4px 10px; border-radius:4px; font-size:11px; font-weight:700;
+                 padding:4px 10px; border-radius:4px; font-size:12px; font-weight:700;
                  letter-spacing:.3px; background:rgba(255,255,255,.05);
                  border:1px solid var(--line); }
   .gl-storm-pill.clear { color:var(--green); }
-  .gl-storm-pill.active { color:var(--red); background:rgba(248,113,113,.15); animation:glpulse 1.6s infinite; }
+  .gl-storm-pill.active { color:var(--red); background:rgba(229,103,90,.15); animation:glpulse 1.6s infinite; }
 
   /* ---- action tag badges (flat rectangular, not capsule -- matches the
      yArr dashboard's tag style: small radius, solid left accent, no pill
      shape) ---- */
   .gl-pill { display:inline-flex; align-items:center; gap:4px; padding:3px 10px 3px 8px;
-             border-radius:4px; font-size:11px; font-weight:700; letter-spacing:.4px;
+             border-radius:4px; font-size:12px; font-weight:700; letter-spacing:.4px;
              white-space:nowrap; border-left:3px solid currentColor; }
-  .gl-pill-charge { background:rgba(52,211,153,.18); color:var(--green); }
-  .gl-pill-export { background:rgba(56,189,248,.18); color:var(--cyan); }
-  .gl-pill-eco    { background:rgba(251,191,36,.14); color:#d6a94f; }
-  .gl-pill-storm  { background:rgba(220,38,38,.20); color:var(--crimson); }
-  .gl-pill-bypass { background:rgba(251,146,60,.22); color:#fb923c;
+  .gl-pill-charge { background:rgba(165,196,143,.18); color:var(--green); }
+  .gl-pill-export { background:rgba(143,184,222,.18); color:var(--cyan); }
+  .gl-pill-eco    { background:rgba(240,138,60,.14); color:#F08A3C; }
+  .gl-pill-storm  { background:rgba(217,71,58,.20); color:var(--crimson); }
+  .gl-pill-bypass { background:rgba(229,103,90,.22); color:#E5675A;
                      animation:pillglow 1.8s ease-in-out infinite; }
   /* Deliberate, cost-optimal off-peak passthrough (battery held back on
-     purpose because importing is cheaper than cycling it) — kept visually
+     purpose because importing is cheaper than cycling it), kept visually
      distinct from .gl-pill-bypass above, which means the battery genuinely
      had nothing left to give. Same word, deliberately different colour and
      no glow animation, so a routine cheap-import night never reads as a
      problem. */
-  .gl-pill-bypass-planned { background:rgba(96,165,250,.18); color:#60a5fa; }
+  .gl-pill-bypass-planned { background:rgba(143,184,222,.18); color:#8FB8DE; }
   @keyframes pillglow {
-    0%, 100% { box-shadow:0 0 2px rgba(251,146,60,.4); }
-    50% { box-shadow:0 0 10px rgba(251,146,60,.85); }
+    0%, 100% { box-shadow:0 0 2px rgba(229,103,90,.4); }
+    50% { box-shadow:0 0 10px rgba(229,103,90,.85); }
   }
 
   /* ---- plan table (client-rendered from plan_table data) ---- */
   table.gl-plan { width:100%; border-collapse:collapse; font-size:13px;
-          font-family:ui-monospace,SFMono-Regular,Menlo,monospace; white-space:nowrap; }
+          font-family:var(--mono); white-space:nowrap; }
   table.gl-plan th { position:sticky; top:0; background:var(--panel); z-index:1;
-          color:var(--dim); font-size:11px; letter-spacing:1.2px;
+          color:var(--dim); font-size:12px; letter-spacing:1.2px;
           text-transform:uppercase; text-align:left; padding:8px 10px;
-          border-bottom:1px solid #334155; }
-  table.gl-plan td { padding:7px 10px; border-bottom:1px solid #14203a; color:#cbd5e1; }
+          border-bottom:1px solid #3A3630; }
+  table.gl-plan td { padding:7px 10px; border-bottom:1px solid #22201C; color:#D6D0C6; }
   table.gl-plan tr.is-now td { color:var(--green); font-weight:700; }
-  table.gl-plan tr.is-bypass { background:rgba(251,146,60,.10); }
+  table.gl-plan tr.is-bypass { background:rgba(229,103,90,.10); }
   table.gl-plan tr:hover { background:rgba(255,255,255,.03); }
   .gl-soc-mini { display:flex; align-items:center; gap:6px; }
-  .gl-soc-mini-track { width:56px; height:7px; border-radius:4px; background:#0b1220;
+  .gl-soc-mini-track { width:56px; height:7px; border-radius:4px; background:#141311;
                         border:1px solid var(--line); overflow:hidden; flex:0 0 auto; }
-  .gl-soc-mini-fill { height:100%; border-radius:4px; background:linear-gradient(90deg,#0e7490,var(--green)); }
+  .gl-soc-mini-fill { height:100%; border-radius:0; background:var(--ink); }
 
   /* ---- static Action legend (plain reference table, not a hover) ---- */
   table.gl-legend-table { width:100%; border-collapse:collapse; font-size:12px; margin:10px 0 16px; }
-  table.gl-legend-table td { padding:6px 10px; border-bottom:1px solid #14203a; color:var(--dim); vertical-align:top; }
+  table.gl-legend-table td { padding:6px 10px; border-bottom:1px solid #22201C; color:var(--dim); vertical-align:top; }
   table.gl-legend-table td:first-child { white-space:nowrap; width:1%; }
 
-  /* ---- power circuits (Forecast tab) — horizontal bars, not vertical:
+  /* ---- power circuits (Forecast tab) - horizontal bars, not vertical:
      circuit names are arbitrary-length (whatever the user renamed the
      entity to, or the raw entity_id if they haven't), which cramped and
      truncated badly as x-axis labels under vertical bars the way the
@@ -1069,30 +1080,30 @@ PAGE = r"""<!doctype html>
   .gl-circuits { display:flex; flex-direction:column; gap:8px; margin-top:10px; }
   .gl-circuit-row { display:grid; grid-template-columns:minmax(90px,180px) 1fr 60px 72px;
           align-items:center; gap:10px; font-size:13px; }
-  .gl-circuit-row.gl-circuit-head { color:var(--dim); font-size:11px; letter-spacing:.6px;
-          text-transform:uppercase; padding-bottom:2px; border-bottom:1px solid #334155; }
-  .gl-circuit-name { color:#cbd5e1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .gl-circuit-bar-track { height:10px; background:#0b1220; border:1px solid var(--line);
+  .gl-circuit-row.gl-circuit-head { color:var(--dim); font-size:12px; letter-spacing:.6px;
+          text-transform:uppercase; padding-bottom:2px; border-bottom:1px solid #3A3630; }
+  .gl-circuit-name { color:#D6D0C6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .gl-circuit-bar-track { height:10px; background:#141311; border:1px solid var(--line);
           border-radius:5px; overflow:hidden; }
-  .gl-circuit-bar-fill { height:100%; background:linear-gradient(90deg,#0e7490,var(--cyan));
+  .gl-circuit-bar-fill { height:100%; background:var(--cyan);
           border-radius:5px; }
-  .gl-circuit-val { text-align:right; font-variant-numeric:tabular-nums; color:#cbd5e1; }
-  /* Bill breakdown row — same name/bar/value sub-styles as .gl-circuit-row
+  .gl-circuit-val { text-align:right; font-variant-numeric:tabular-nums; color:#D6D0C6; }
+  /* Bill breakdown row - same name/bar/value sub-styles as .gl-circuit-row
      above, but its own 5-column grid (adds a Cost column) rather than
      widening the shared class, which would also affect the live Power
      Circuits table that reuses it. */
   .gl-breakdown-row { display:grid; grid-template-columns:minmax(90px,180px) 1fr 64px 60px 52px;
           align-items:center; gap:10px; font-size:13px; }
-  .gl-breakdown-row.gl-circuit-head { color:var(--dim); font-size:11px; letter-spacing:.6px;
-          text-transform:uppercase; padding-bottom:2px; border-bottom:1px solid #334155; }
+  .gl-breakdown-row.gl-circuit-head { color:var(--dim); font-size:12px; letter-spacing:.6px;
+          text-transform:uppercase; padding-bottom:2px; border-bottom:1px solid #3A3630; }
 
   /* ---- overview bypass banner + flow glow ---- */
   .gl-bypass-banner { display:flex; align-items:center; gap:8px; padding:10px 14px;
-                       border-radius:10px; background:rgba(251,146,60,.14);
-                       border:1px solid rgba(251,146,60,.4); color:#fb923c;
+                       border-radius:10px; background:rgba(229,103,90,.14);
+                       border:1px solid rgba(229,103,90,.4); color:#E5675A;
                        font-weight:700; font-size:13px; margin-bottom:14px;
                        animation:pillglow 1.8s ease-in-out infinite; }
-  .flow-line.bypass { stroke:#fb923c !important; animation:flowwarn 1.3s ease-in-out infinite; }
+  .flow-line.bypass { stroke:#E5675A !important; animation:flowwarn 1.3s ease-in-out infinite; }
   @keyframes flowwarn { 0%, 100% { opacity:1 } 50% { opacity:.35 } }
 
   /* ---- KPI sparklines + price coloring ---- */
@@ -1105,14 +1116,14 @@ PAGE = r"""<!doctype html>
   /* ---- forecast: 3 stacked synced charts ---- */
   .gl-triad { position:relative; }
   .gl-triad-chart { display:block; width:100%; height:120px; margin-bottom:2px; cursor:crosshair; }
-  .gl-timeline-chart { display:block; width:100%; height:20px; background:#0b1220;
+  .gl-timeline-chart { display:block; width:100%; height:20px; background:#141311;
                         border:1px solid var(--line); border-radius:4px; }
   .gl-triad-guide { stroke:var(--ink); stroke-width:1; opacity:0; pointer-events:none; }
-  .gl-triad-label { position:absolute; left:0; top:0; font-size:10px; letter-spacing:1px;
+  .gl-triad-label { position:absolute; left:0; top:0; font-size:12px; letter-spacing:1px;
                      text-transform:uppercase; color:var(--dim); pointer-events:none; }
   .gl-triad-tooltip { position:absolute; top:4px; transform:translateX(-50%);
-                       background:#0b1220; border:1px solid var(--line); border-radius:8px;
-                       padding:8px 10px; font-size:11px; color:#cbd5e1; white-space:nowrap;
+                       background:#141311; border:1px solid var(--line); border-radius:8px;
+                       padding:8px 10px; font-size:12px; color:#D6D0C6; white-space:nowrap;
                        pointer-events:none; display:none; z-index:5; box-shadow:0 4px 16px rgba(0,0,0,.4); }
   .gl-triad-tooltip b { color:var(--ink); }
 
@@ -1121,32 +1132,32 @@ PAGE = r"""<!doctype html>
   .gl-tariff-row { display:grid; grid-template-columns:150px minmax(0,140px) 90px;
                     align-items:center; gap:8px; padding:5px 0; font-size:12px; }
   .gl-name-col { display:flex; flex-direction:column; gap:1px; min-width:0; }
-  .gl-tariff-rates { color:var(--dim); font-size:10.5px; font-weight:400; line-height:1.35;
+  .gl-tariff-rates { color:var(--dim); font-size:12px; font-weight:400; line-height:1.35;
                       white-space:normal; }
   .gl-tariff-value-col { display:flex; flex-direction:column; align-items:flex-end; gap:0; }
-  .gl-tariff-per-day { color:var(--dim); font-size:10.5px; }
-  .gl-tariff-track { height:8px; border-radius:0; background:#0b1220;
+  .gl-tariff-per-day { color:var(--dim); font-size:12px; }
+  .gl-tariff-track { height:8px; border-radius:0; background:#141311;
                       border:1px solid var(--line); overflow:hidden; }
   .gl-tariff-fill { height:100%; border-radius:0; }
-  .gl-tariff-row.is-best .gl-tariff-fill { background:linear-gradient(90deg,#0e7490,var(--green)); }
-  .gl-tariff-row:not(.is-best) .gl-tariff-fill { background:linear-gradient(90deg,#7c2d12,var(--amber)); }
+  .gl-tariff-row.is-best .gl-tariff-fill { background:var(--green); }
+  .gl-tariff-row:not(.is-best) .gl-tariff-fill { background:var(--amber); }
   .gl-tariff-row.is-active .gl-name { color:var(--cyan); font-weight:700; }
 
   /* ---- entity discovery cards ---- */
-  /* Capped max width (not the usual 1fr) — with only a handful of
+  /* Capped max width (not the usual 1fr) - with only a handful of
      categories, "auto-fit" on a wide window stretches each card to fill
      one very wide, sparse-looking row instead of wrapping. Capping how
      wide a card can grow forces it onto multiple, more tightly-packed
      rows once there isn't room for another card at a sensible width. */
   .gl-ent-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,340px)); gap:14px; }
-  .gl-ent-card { background:#0b1220; border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
+  .gl-ent-card { background:#141311; border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
   .gl-ent-card-h { display:flex; align-items:center; gap:8px; font-size:12px; font-weight:700;
                    letter-spacing:1px; text-transform:uppercase; color:var(--ink); margin-bottom:10px; }
-  .gl-ent-card .gl-ent-row { border-bottom:1px solid #14203a; }
+  .gl-ent-card .gl-ent-row { border-bottom:1px solid #22201C; }
   .gl-ent-card .gl-ent-row:last-child { border-bottom:none; }
 
   /* ---- log severity ---- */
-  .gl-log-row.is-warn { background:rgba(248,113,113,.08); border-radius:8px;
+  .gl-log-row.is-warn { background:rgba(229,103,90,.08); border-radius:8px;
                          padding-left:8px; margin:0 -8px; }
 
   @media (max-width:640px) {
@@ -1155,6 +1166,70 @@ PAGE = r"""<!doctype html>
     .gl-log-state { flex-basis:140px; }
     .gl-tariff-row { grid-template-columns:120px minmax(0,1fr) 80px; font-size:12px; }
   }
+
+  /* ---- graphite theme: plain labels, hairlines, no glow ---- */
+  body { font-size:14px; -webkit-font-smoothing:antialiased; }
+  .gl-side-h, .gl-eyebrow, .gl-tile .lbl, .gl-bar .lbl, .gl-h, .gl-triad-label,
+  table.gridlock-plan th, table.gl-plan th, .gl-circuit-row.gl-circuit-head,
+  .gl-breakdown-row.gl-circuit-head, .gl-ent-card-h, .flow-node text.label {
+    text-transform:none !important; letter-spacing:0 !important; }
+  .gl-side { background:var(--bg); padding:24px 12px; }
+  .gl-brand { font-weight:600; letter-spacing:-.01em; font-size:16px; padding:0 12px 20px; }
+  .gl-side-h { font-size:12px; font-weight:500; opacity:1; padding:18px 12px 4px; }
+  .gl-nav-btn { font-weight:400; font-size:14px; letter-spacing:0; border-radius:4px; color:#B3ADA3; min-height:36px; }
+  .gl-nav-btn.active { color:var(--ink); background:#22201C; box-shadow:inset 2px 0 0 var(--amber); }
+  .gl-nav { background:var(--bg); padding:12px 32px; }
+  .tab-page { padding:28px 32px 48px; max-width:1240px; }
+  .gl, .gl-wrap { background:none; border:0; border-top:1px solid var(--line); border-radius:0;
+                  padding:24px 0 8px; margin-bottom:24px; }
+  .tab-page > .gl:first-child, .tab-page > .gl-wrap:first-child { border-top:0; padding-top:0; }
+  .gl-h { font-size:16px; font-weight:600; color:var(--ink); margin-bottom:12px; }
+  .gl-sub { font-size:13px; }
+  .gl-state { font-size:30px; font-weight:500; letter-spacing:-.02em; }
+  .gl-reason { font-size:15px; color:var(--dim); }
+  .gl-dot { display:none; }
+  .gl-grid, .gl-hero { gap:0; border-top:1px solid var(--line); }
+  .gl-tile { background:none; border:0; border-radius:0; border-left:1px solid var(--line);
+             padding:16px 20px 14px; overflow:visible; }
+  .gl-tile .lbl { font-size:13px; margin-bottom:6px; }
+  .gl-tile .val { font-weight:500; }
+  .gl-bar .lbl { font-size:13px; }
+  .gl-track, .gl-soc-mini-track, .gl-circuit-bar-track, .gl-tariff-track { border:0; border-radius:0; background:var(--line); }
+  .gl-track { height:4px; overflow:visible; }
+  .gl-fill, .gl-circuit-bar-fill { border-radius:0; }
+  .gl-target { top:-4px; bottom:-4px; }
+  .gl-bar-fill { border-radius:0; }
+  .gl-more-btn { border-radius:4px; color:var(--amber); font-size:14px; font-weight:500; min-height:40px; }
+  .gl-more-btn:hover { background:#22201C; }
+  .gl-segmented { border-radius:4px; background:var(--bg); }
+  .gl-seg-btn { font-size:13px; font-weight:500; letter-spacing:0; border-radius:3px; min-height:32px; }
+  .gl-seg-btn.active[data-mode] { background:#2B2824; color:var(--ink); box-shadow:inset 0 -2px 0 var(--amber); }
+  .gl-btn-sm { border-radius:4px; font-size:12px; }
+  .gl-inp { border-radius:4px; font-size:13px; }
+  .gl-weather { font-size:13px; }
+  .gl-solar-pill, .gl-storm-pill { background:none; border:0; padding:4px 0; font-size:13px; font-weight:400;
+                                   letter-spacing:0; color:var(--dim) !important; animation:none; }
+  .gl-storm-pill.clear::before, .gl-storm-pill.active::before { content:''; width:8px; height:8px; display:inline-block; }
+  .gl-storm-pill.clear::before { background:var(--green); }
+  .gl-storm-pill.active { color:var(--ink) !important; }
+  .gl-storm-pill.active::before { background:var(--red); }
+  .gl-pill { border-left:0; border-radius:0; background:none !important; padding:2px 0; font-size:13px;
+             font-weight:500; letter-spacing:0; gap:7px; animation:none !important; box-shadow:none !important; }
+  .gl-pill::before { content:''; width:8px; height:8px; background:currentColor; flex:0 0 auto; }
+  .gl-pill-eco { color:#B3ADA3; }
+  .gl-bypass-banner { border-radius:0; background:rgba(229,103,90,.08); border:0; border-left:2px solid var(--red);
+                      color:var(--ink); font-weight:500; animation:none; }
+  .flow-line.active, .flow-dot, .flow-pulse, .flow-hub.active { filter:none; }
+  .flow-node.active circle.ring { animation:none; }
+  table.gridlock-plan th, table.gl-plan th { font-size:12px; font-weight:400; font-family:var(--sans); border-bottom-color:var(--line); }
+  table.gl-plan tr.is-now td, table.gridlock-plan tr:first-child td { color:var(--ink); font-weight:500; }
+  table.gl-plan tr.is-now td:first-child { box-shadow:inset 2px 0 0 var(--amber); }
+  .gl-ent-card { border-radius:0; background:none; border:0; border-top:1px solid var(--line); padding:14px 0; }
+  .gl-ent-card-h { font-size:14px; font-weight:600; }
+  .gl-triad-tooltip { border-radius:4px; box-shadow:none; }
+  .gl-log-row.is-warn { border-radius:0; }
+  .gl-legend-dot { border-radius:0; }
+  details > summary { min-height:32px; }
 </style>
 </head>
 <body>
@@ -1189,7 +1264,7 @@ PAGE = r"""<!doctype html>
   </button>
   <div class="gl-nav-right" id="gl-nav-right"></div>
 </nav>
-<div id="app">Loading…</div>
+<div id="app">Loading...</div>
 </div>
 </div>
 <script>
@@ -1202,7 +1277,7 @@ function csvCell(v) {
   return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 // Field name -> friendly CSV header, in the exact order gridlock.py's
-// plan_table.columns lists them — driven by that list rather than a
+// plan_table.columns lists them - driven by that list rather than a
 // separately hand-maintained one, so the two can't drift apart.
 const PLAN_CSV_HEADERS = {
   slot: 'Slot', import_p: 'Import (p)', export_p: 'Export (p)', pv_kwh: 'PV (kWh)',
@@ -1261,10 +1336,22 @@ function dotColor(state) {
   if (['Disabled','unavailable','unknown'].includes(state)) return 'var(--red)';
   return 'var(--violet)';
 }
+// The engine's messages still use long dashes ("Storm Watch \u2014 Charging");
+// shown here as a colon in a short label and a comma in a sentence.
+function tidyText(v) {
+  if (typeof v === 'string') {
+    if (!/[\u2013\u2014\u2026]/.test(v)) return v;
+    const mid = v.length <= 40 ? ': ' : ', ';
+    return v.replace(/\s+[\u2014\u2013]\s+/g, mid).replace(/[\u2014\u2013]/g, '-').replace(/\u2026/g, '...');
+  }
+  if (Array.isArray(v)) return v.map(tidyText);
+  if (v && typeof v === 'object') { for (const k in v) v[k] = tidyText(v[k]); }
+  return v;
+}
 function esc(s) {
   return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 }
-// "Forced Bypass" only — the battery genuinely had nothing left to give
+// "Forced Bypass" only - the battery genuinely had nothing left to give
 // and grid had to step in. Deliberately narrower than a bare "Bypass"
 // substring match: gridlock.py also uses the plain label "Bypass" for the
 // opposite, cost-optimal case (battery held back on purpose because
@@ -1310,31 +1397,32 @@ function isStormHold(state) {
 // Action string (from plan_table, or the live row-0 label) -> pill badge.
 function actionPill(action) {
   const a = String(action || '');
-  if (isBypass(a)) return `<span class="gl-pill gl-pill-bypass">⚠️ BYPASS</span>`;
+  if (isBypass(a)) return `<span class="gl-pill gl-pill-bypass">Bypass</span>`;
   if (isAxle(a)) return a.includes('Charg')
-    ? `<span class="gl-pill gl-pill-charge">⚡ AXLE CHARGE</span>`
-    : `<span class="gl-pill gl-pill-export">⚡ AXLE EXPORT</span>`;
-  if (isEvBypass(a)) return `<span class="gl-pill gl-pill-bypass-planned">⚡ EV/PV BYPASS</span>`;
-  if (isPlannedBypass(a)) return `<span class="gl-pill gl-pill-bypass-planned">BYPASS</span>`;
-  if (isStormHold(a)) return `<span class="gl-pill gl-pill-storm">🔴 STORM_HOLD</span>`;
-  if (a.includes('Rota')) return `<span class="gl-pill gl-pill-storm">🔴 ROTA WATCH</span>`;
-  if (a.includes('CHARGE') || a.includes('Charg')) return `<span class="gl-pill gl-pill-charge">🟢 CHARGE</span>`;
-  if (a.includes('EXPORT') || a.includes('Export') || a.includes('Session')) return `<span class="gl-pill gl-pill-export">🔵 EXPORT</span>`;
-  return `<span class="gl-pill gl-pill-eco">🟡 ${esc(a || 'ECO')}</span>`;
+    ? `<span class="gl-pill gl-pill-charge">Axle charge</span>`
+    : `<span class="gl-pill gl-pill-export">Axle export</span>`;
+  if (isEvBypass(a)) return `<span class="gl-pill gl-pill-bypass-planned">EV/PV bypass</span>`;
+  if (isPlannedBypass(a)) return `<span class="gl-pill gl-pill-bypass-planned">Bypass</span>`;
+  if (isStormHold(a)) return `<span class="gl-pill gl-pill-storm">Storm hold</span>`;
+  if (a.includes('Rota')) return `<span class="gl-pill gl-pill-storm">Rota Watch</span>`;
+  if (a.includes('CHARGE') || a.includes('Charg')) return `<span class="gl-pill gl-pill-charge">Charge</span>`;
+  if (a.includes('EXPORT') || a.includes('Export') || a.includes('Session')) return `<span class="gl-pill gl-pill-export">Export</span>`;
+  const plain = a ? (a === a.toUpperCase() ? a.charAt(0) + a.slice(1).toLowerCase() : a) : 'Eco';
+  return `<span class="gl-pill gl-pill-eco">${esc(plain)}</span>`;
 }
-// Static reference table for the Action column — a plain always-visible
+// Static reference table for the Action column - a plain always-visible
 // key instead of relying on hover, so the meaning of each pill (especially
 // the two Bypass variants, easy to conflate) doesn't depend on finding it.
 function actionLegendHtml() {
   const rows = [
-    ['CHARGE', 'Grid charges the battery — a genuinely cheap/off-peak or dispatch slot.'],
-    ['EXPORT', 'Battery discharges to sell — the export price clears the degradation cost.'],
-    ['ECO', 'Self-consumption — load is covered by solar and/or the battery.'],
-    ['Bypass', "Grid covers load directly and the battery is left alone on purpose — importing fresh at this cheap/off-peak rate is cheaper than cycling stored charge to avoid it. No extra wear, no loss."],
+    ['CHARGE', 'Grid charges the battery, a genuinely cheap/off-peak or dispatch slot.'],
+    ['EXPORT', 'Battery discharges to sell, the export price clears the degradation cost.'],
+    ['ECO', 'Self-consumption, load is covered by solar and/or the battery.'],
+    ['Bypass', "Grid covers load directly and the battery is left alone on purpose, importing fresh at this cheap/off-peak rate is cheaper than cycling stored charge to avoid it. No extra wear, no loss."],
     ['EV/PV Bypass', 'The EV is charging: the battery is locked so it never feeds the car, and solar plus grid cover the house and car.'],
     ['Axle Event Export', 'An Axle grid event: the battery exports at full rate for the event payment. GridLock charges it beforehand on cheap rates.'],
-    ['Forced Bypass', 'Grid had to cover load directly because the battery was already at its floor SoC with no solar to help — a genuine shortfall, not a planning choice.'],
-    ['Storm Watch — Holding', 'A weather alert is active — Storm Watch overrides the normal plan entirely, charging to its target SoC and holding regardless of price.'],
+    ['Forced Bypass', 'Grid had to cover load directly because the battery was already at its floor SoC with no solar to help, a genuine shortfall, not a planning choice.'],
+    ['Storm Watch, Holding', 'A weather alert is active, Storm Watch overrides the normal plan entirely, charging to its target SoC and holding regardless of price.'],
     ['Rota Watch - Holding', 'UK rolling power cuts are announced: the battery is charged to full at any price and kept full between blocks, with no exports.'],
   ];
   return `<table class="gl-legend-table">${rows.map(([action, desc]) =>
@@ -1521,7 +1609,7 @@ function entitySelect(s, key, label, groups, opts = {}) {
   const current = String(shVal(s, key) ?? '');
   const seen = new Set();
   let options = '';
-  if (opts.allowBlank !== false) options += `<option value="" ${current === '' ? 'selected' : ''}>— none —</option>`;
+  if (opts.allowBlank !== false) options += `<option value="" ${current === '' ? 'selected' : ''}>None</option>`;
   if (gridwarmEntities) {
     for (const g of groups) {
       const ids = (gridwarmEntities[g] || []).slice().sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)));
@@ -1532,14 +1620,14 @@ function entitySelect(s, key, label, groups, opts = {}) {
       }
     }
   } else if (current) {
-    options += `<option disabled>loading entity list…</option>`;
+    options += `<option disabled>loading entity list...</option>`;
   }
   if (current && !seen.has(current)) options += `<option value="${esc(current)}" selected>${esc(current)}${gridwarmEntities ? ' (not found in HA)' : ''}</option>`;
-  return `<div><div class="lbl">${label}</div><select class="gl-inp" data-key="${key}" onchange="shEdit(this)">${options}</select>${opts.hint ? `<div style="color:var(--dim);font-size:10px;margin-top:2px">${opts.hint}</div>` : ''}</div>`;
+  return `<div><div class="lbl">${label}</div><select class="gl-inp" data-key="${key}" onchange="shEdit(this)">${options}</select>${opts.hint ? `<div style="color:var(--dim);font-size:12px;margin-top:2px">${opts.hint}</div>` : ''}</div>`;
 }
 function renderSpaceHeatingSettings(s) {
   const inp = (key, label, extra = '', hint = '') =>
-    `<div><div class="lbl">${label}</div><input class="gl-inp" data-key="${key}" value="${esc(String(shVal(s, key) ?? ''))}" oninput="shEdit(this)" ${extra}>${hint ? `<div style="color:var(--dim);font-size:10px;margin-top:2px">${hint}</div>` : ''}</div>`;
+    `<div><div class="lbl">${label}</div><input class="gl-inp" data-key="${key}" value="${esc(String(shVal(s, key) ?? ''))}" oninput="shEdit(this)" ${extra}>${hint ? `<div style="color:var(--dim);font-size:12px;margin-top:2px">${hint}</div>` : ''}</div>`;
   const num = (key, label, step, hint = '') => inp(key, label, `type="number" step="${step}"`, hint);
   const chk = (key, label, text) =>
     `<div><div class="lbl">${label}</div><label style="font-size:12px;color:var(--ink)"><input type="checkbox" data-key="${key}" ${shVal(s, key) ? 'checked' : ''} onchange="shEdit(this)"> ${text}</label></div>`;
@@ -1552,7 +1640,7 @@ function renderSpaceHeatingSettings(s) {
       ? `<select class="gl-inp" style="width:90px" onchange="shEditReq(${i}, 'state', this.value, latestStatus.space_heating_settings)">
            <option value="off" ${r.state === 'off' ? 'selected' : ''}>off</option><option value="on" ${r.state === 'on' ? 'selected' : ''}>on</option></select>`
       : `<input class="gl-inp" style="width:120px" placeholder="state" value="${esc(r.state)}" oninput="shEditReq(${i}, 'state', this.value, latestStatus.space_heating_settings)">`;
-    let entOpts = `<option value="">— pick an entity —</option>`;
+    let entOpts = `<option value="">- pick an entity -</option>`;
     const seen = new Set();
     for (const g of ['switch', 'select']) {
       for (const id of ((gridwarmEntities && gridwarmEntities[g]) || []).slice().sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)))) {
@@ -1564,34 +1652,34 @@ function renderSpaceHeatingSettings(s) {
     return `
     <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap">
       <select class="gl-inp" style="flex:1;min-width:260px" onchange="shEditReq(${i}, 'entity', this.value, latestStatus.space_heating_settings); rerenderSpaceHeating();">${entOpts}</select>
-      <span style="color:var(--dim);font-size:11px">must be</span>
+      <span style="color:var(--dim);font-size:12px">must be</span>
       ${stateField}
-      <button class="gl-btn-sm" title="Remove" onclick="shRemoveReq(${i})">✕</button>
+      <button class="gl-btn-sm" title="Remove" aria-label="Remove" onclick="shRemoveReq(${i})">✕</button>
     </div>`;
   }).join('');
   const dirty = !!shDraft;
   return `
     <details ${shOpen ? 'open' : ''} ontoggle="shOpen = this.open; if (this.open) loadGridwarmEntities();">
-      <summary style="cursor:pointer;color:var(--ink);font-weight:600;margin-top:14px">⚙️ Space heating settings${dirty ? ' <span style="color:var(--amber);font-weight:400;font-size:12px">(unsaved changes)</span>' : ''}</summary>
-      <div class="gl-sub" style="margin-top:6px">Everything GridWarm needs to run the house heating, picked from your Home Assistant entities. Saved changes reach the engine on its next tick (within 5 minutes) — no apps.yaml, no restart.</div>
+      <summary style="cursor:pointer;color:var(--ink);font-weight:600;margin-top:14px">Space heating settings${dirty ? ' <span style="color:var(--amber);font-weight:400;font-size:12px">(unsaved changes)</span>' : ''}</summary>
+      <div class="gl-sub" style="margin-top:6px">Everything GridWarm needs to run the house heating, picked from your Home Assistant entities. Saved changes reach the engine on its next tick (within 5 minutes), no apps.yaml, no restart.</div>
       ${section('Room & weather', 'The one thermometer that counts as "the house", and what the outside is doing.',
         `<div><div class="lbl">Rooms averaged into the house temperature</div><select class="gl-inp" multiple size="5" onchange="shDraft = shDraft || {}; shDraft.internal_temp_entities = Array.from(this.selectedOptions).map(o => o.value);">${(() => {
             const cur = (shDraft && shDraft.internal_temp_entities) || s.internal_temp_entities || [];
             const ids = ((gridwarmEntities && gridwarmEntities.temperature) || []).slice();
             cur.forEach(e => { if (!ids.includes(e)) ids.push(e); });
             return ids.sort((a, b) => entityLabel(a).localeCompare(entityLabel(b))).map(e => `<option value="${esc(e)}" ${cur.includes(e) ? 'selected' : ''}>${esc(entityLabel(e))}</option>`).join('');
-          })()}</select><div style="color:var(--dim);font-size:10px;margin-top:2px">Ctrl/Cmd-click to pick several. Every one that's reporting is averaged.</div></div>`
+          })()}</select><div style="color:var(--dim);font-size:12px;margin-top:2px">Ctrl/Cmd-click to pick several. Every one that's reporting is averaged.</div></div>`
         + entitySelect(s, 'internal_temp_entity', 'Room temperature if none of those report', ['temperature'], { hint: 'Blank = weather compensation (low flow, from the outdoor temperature) until a room reads again. A climate entity\'s current temperature is read automatically.' })
-        + entitySelect(s, 'internal_temp_fallback_entity', 'Fallback room temperature', ['temperature', 'sensor'], { hint: 'Used whenever the one above is unavailable. The heat pump\'s own controller has a thermometer (its "Ta" sensor, once enabled on the unit) — coarse, but better than nothing.' })
+        + entitySelect(s, 'internal_temp_fallback_entity', 'Fallback room temperature', ['temperature', 'sensor'], { hint: 'Used whenever the one above is unavailable. The heat pump\'s own controller has a thermometer (its "Ta" sensor, once enabled on the unit), coarse, but better than nothing.' })
         + entitySelect(s, 'external_temp_entity', 'Outdoor temperature', ['temperature', 'sensor'], { hint: 'Blank = auto: the weather entity\'s own reading.' })
         + entitySelect(s, 'weather_entity', 'Weather forecast', ['weather'], { hint: 'Blank = auto: whichever weather entity actually serves hourly forecasts (not all do).' }))}
-      ${section('What GridWarm commands', 'The heat pump\'s own space-heating controls. Nothing is written until the mode is ACTIVE and the zone isn\'t paused.',
+      ${section('What GridWarm commands', 'The heat pump\'s own space-heating controls. Nothing is written until the mode is Active and the zone isn\'t paused.',
         entitySelect(s, 'control_entity', 'Space heating on/off switch', ['switch'], { hint: 'Blank = predict only, never command.' })
-        + entitySelect(s, 'flow_entity', 'Flow temperature setpoint', ['number'], { hint: 'With this set, GridWarm modulates the flow temperature every tick to the lowest that meets the plan — that\'s where the COP comes from. Blank = on/off only.' })
-        + entitySelect(s, 'target_temp_entity', 'Take the target from', ['climate'], { hint: 'A room thermostat whose setpoint GridWarm follows — turn its dial or use its app and GridWarm follows; −/+ here writes back to it. Blank = the target below only.' })
+        + entitySelect(s, 'flow_entity', 'Flow temperature setpoint', ['number'], { hint: 'With this set, GridWarm modulates the flow temperature every tick to the lowest that meets the plan, that\'s where the COP comes from. Blank = on/off only.' })
+        + entitySelect(s, 'target_temp_entity', 'Take the target from', ['climate'], { hint: 'A room thermostat whose setpoint GridWarm follows, turn its dial or use its app and GridWarm follows; −/+ here writes back to it. Blank = the target below only.' })
         + num('target_temp', 'Target °C (or the fallback if that thermostat is off/unavailable)', 0.5)
         + chk('night_setback_enabled', 'Night setback', 'drop the target overnight, warm again by the end of the window (on the cheap rate)')
-        + num('night_setback_temp', 'Night target °C', 0.5, 'The house rarely cools far in one night — this mostly means no heating overnight.')
+        + num('night_setback_temp', 'Night target °C', 0.5, 'The house rarely cools far in one night, this mostly means no heating overnight.')
         + inp('night_setback_window', 'Night window (HH:MM-HH:MM)', '', 'At the day target again by the end of it.')
         + chk('warmup_enabled', 'Warm-up instead of flat out', 'a thermostat turned up past the limit below warms the house gently, then is set back')
         + num('warmup_max_temp', 'Warm-up limit °C', 0.5, 'Thermostat settings above this warm the house to this, not further. Turning it down is always followed.')
@@ -1604,7 +1692,7 @@ function renderSpaceHeatingSettings(s) {
         + num('control_safety_min_temp', 'Safety floor °C', 0.5, 'Heat regardless of plan below this.')
         + inp('name', 'Zone name')
         + chk('configured', 'Show this zone', 'predicted and shown on this tab')
-        + num('min_on_minutes', 'Minimum run, minutes', 5, 'Once on, stays on at least this long — no short cycling.')
+        + num('min_on_minutes', 'Minimum run, minutes', 5, 'Once on, stays on at least this long, no short cycling.')
         + num('min_off_minutes', 'Minimum rest, minutes', 5)
         + num('emergency_temp', 'Power cut: heat only below °C', 0.5, 'With the grid down, heating stays off to save the battery unless the house falls this low.')
         + num('emergency_flow', 'Power cut: flow °C', 1, 'The unit won\'t go below 25.')
@@ -1618,35 +1706,35 @@ function renderSpaceHeatingSettings(s) {
         + num('emitter_rated_w_at_dt50', 'Radiator output at ΔT50, W', 100, 'Total for the loop, as datasheets quote it. Self-refines from the heat pump\'s measured output.')
         + num('cop_eta', 'COP factor (fraction of Carnot)', 0.01, 'Self-refines from the live COP sensor.')
         + `<div><div class="lbl">Priority inside the comfort band</div><select class="gl-inp" data-key="comfort_priority" onchange="shEdit(this)">
-            <option value="cop" ${shVal(s, 'comfort_priority') === 'cop' ? 'selected' : ''}>COP — drift anywhere in the band for the warmest hours and lowest flow</option>
+            <option value="cop" ${shVal(s, 'comfort_priority') === 'cop' ? 'selected' : ''}>COP, drift anywhere in the band for the warmest hours and lowest flow</option>
             <option value="balanced" ${shVal(s, 'comfort_priority') === 'balanced' ? 'selected' : ''}>balanced</option>
-            <option value="comfort" ${shVal(s, 'comfort_priority') === 'comfort' ? 'selected' : ''}>comfort — hug the target</option>
-          </select><div style="color:var(--dim);font-size:10px;margin-top:2px">The band edges (drift below / pre-heat above) are always enforced — that is what keeps the house heated.</div></div>`
+            <option value="comfort" ${shVal(s, 'comfort_priority') === 'comfort' ? 'selected' : ''}>comfort, hug the target</option>
+          </select><div style="color:var(--dim);font-size:12px;margin-top:2px">The band edges (drift below / pre-heat above) are always enforced, that is what keeps the house heated.</div></div>`
         + `<div><div class="lbl">Price a kWh of heating electricity by</div><select class="gl-inp" data-key="heat_pricing" onchange="shEdit(this)">
-            <option value="battery" ${shVal(s, 'heat_pricing') === 'battery' ? 'selected' : ''}>the battery plan — COP first while the battery covers it</option>
-            <option value="cop" ${shVal(s, 'heat_pricing') === 'cop' ? 'selected' : ''}>nothing — just maximise COP</option>
-            <option value="tariff" ${shVal(s, 'heat_pricing') === 'tariff' ? 'selected' : ''}>the import tariff — as if there were no battery</option>
-          </select><div style="color:var(--dim);font-size:10px;margin-top:2px">Applies to hot water too. With the battery plan, a slot only costs the peak rate where GridLock expects the battery to be empty or exporting.</div></div>`
+            <option value="battery" ${shVal(s, 'heat_pricing') === 'battery' ? 'selected' : ''}>the battery plan, COP first while the battery covers it</option>
+            <option value="cop" ${shVal(s, 'heat_pricing') === 'cop' ? 'selected' : ''}>nothing, just maximise COP</option>
+            <option value="tariff" ${shVal(s, 'heat_pricing') === 'tariff' ? 'selected' : ''}>the import tariff, as if there were no battery</option>
+          </select><div style="color:var(--dim);font-size:12px;margin-top:2px">Applies to hot water too. With the battery plan, a slot only costs the peak rate where GridLock expects the battery to be empty or exporting.</div></div>`
         + num('comfort_below', 'May drift below target by °C', 0.1)
         + num('comfort_above', 'May pre-heat above target by °C', 0.1)
-        + num('battery_wear_p_per_kwh', 'Battery wear, p per kWh through it', 0.5, 'A real cost for the battery-plan pricing — a £6k 36 kWh pack good for 6000 cycles is under 3p.')
-        + num('end_buffer_pct', 'Battery: keep in hand at the end of each day, %', 1, 'The plan aims to reach each cheap window with this much left. A margin, not a floor — on a heavier evening the battery still spends it rather than importing at peak.'))}
-      ${section('Heat pump readings', 'What the unit reports about itself — used to learn the radiator curve, COP factor and thermal mass, and shown on the panel above.',
+        + num('battery_wear_p_per_kwh', 'Battery wear, p per kWh through it', 0.5, 'A real cost for the battery-plan pricing, a £6k 36 kWh pack good for 6000 cycles is under 3p.')
+        + num('end_buffer_pct', 'Battery: keep in hand at the end of each day, %', 1, 'The plan aims to reach each cheap window with this much left. A margin, not a floor, on a heavier evening the battery still spends it rather than importing at peak.'))}
+      ${section('Heat pump readings', 'What the unit reports about itself, used to learn the radiator curve, COP factor and thermal mass, and shown on the panel above.',
         entitySelect(s, 'heating_entity', '"Heating now" sensor', ['sensor', 'switch'])
-        + inp('heating_entity_state', '…and the value that means heating', '', 'e.g. on, or Heating for a text sensor.')
+        + inp('heating_entity_state', '...and the value that means heating', '', 'e.g. on, or Heating for a text sensor.')
         + entitySelect(s, 'thermal_power_entity', 'Thermal output, kW', ['sensor'])
         + entitySelect(s, 'flow_temp_entity', 'Flow (outlet) temperature', ['temperature', 'sensor'])
         + entitySelect(s, 'return_temp_entity', 'Return (inlet) temperature', ['temperature', 'sensor'])
         + entitySelect(s, 'compressor_entity', 'Compressor frequency', ['sensor'])
         + entitySelect(s, 'cop_entity', 'Live COP', ['sensor']))}
       <div class="gl-sh-section"><div class="gl-sh-title">Heat pump preconditions</div>
-        <div class="gl-sub" style="margin:0">Settings on the unit that silently override its heating switch. Checked before every write; while any is unmet the zone shows ⛔ Blocked with a one-click Fix instead of commanding a switch the unit will revert. The defaults are the two found on a Midea unit: its room-thermostat-present flag (reverts the switch within seconds) and weather compensation (its curve asked for a flow temperature under the unit's own minimum, so it idled for ever).</div>
+        <div class="gl-sub" style="margin:0">Settings on the unit that silently override its heating switch. Checked before every write; while any is unmet the zone shows Blocked with a one-click Fix instead of commanding a switch the unit will revert. The defaults are the two found on a Midea unit: its room-thermostat-present flag (reverts the switch within seconds) and weather compensation (its curve asked for a flow temperature under the unit's own minimum, so it idled for ever).</div>
         ${reqRows}
         <button class="gl-btn-sm" style="margin-top:8px" onclick="shAddReq()">+ Add precondition</button>
       </div>
-      <details class="gl-sh-section"><summary style="cursor:pointer;color:var(--dim);font-size:12px">Thermal model numbers (advanced — the loss and mass figures self-refine over time)</summary>
+      <details class="gl-sh-section"><summary style="cursor:pointer;color:var(--dim);font-size:12px">Thermal model numbers (advanced, the loss and mass figures self-refine over time)</summary>
         <div class="gl-sh-grid" style="margin-top:8px">
-          ${num('heat_loss_degrees', 'Heat loss °C/h per °C inside–outside', 0.001)}
+          ${num('heat_loss_degrees', 'Heat loss °C/h per °C inside-outside', 0.001)}
           ${num('heat_loss_watts', 'Fixed background loss, W', 10)}
           ${num('heat_gain_static', 'Passive gain (people, electronics), W', 10)}
           ${num('solar_gain_w_per_kw_pv', 'Sunshine gain, W per kW of forecast PV', 10, 'Sun through the windows, taken from the solar forecast. 250 means a 4 kW array in full sun warms the rooms by about 1 kW.')}
@@ -1685,16 +1773,16 @@ function hpDoing(z) {
 function houseStatusPill(z, d) {
   const c = z.control;
   if (!c) return '<span class="gl-pill gl-pill-eco">Predict only</span>';
-  if (d.gridwarm_control_mode !== 'active') return '<span class="gl-pill gl-pill-eco">READ-ONLY — not commanding</span>';
+  if (d.gridwarm_control_mode !== 'active') return '<span class="gl-pill gl-pill-eco">Read only, not commanding</span>';
   const st = c.status || (c.paused ? 'paused' : (c.blocked && c.blocked.length) ? 'blocked' : c.rejected ? 'rejected' : c.commanded ? 'heating' : 'pending');
   if (st === 'paused') return '<span class="gl-pill gl-pill-eco">⏸️ Paused</span>';
-  if (st === 'blocked') return '<span class="gl-pill gl-pill-bypass">⛔ Blocked</span>';
-  if (st === 'rejected') return '<span class="gl-pill gl-pill-storm">⚠️ Reverted by the unit</span>';
+  if (st === 'blocked') return '<span class="gl-pill gl-pill-bypass">Blocked</span>';
+  if (st === 'rejected') return '<span class="gl-pill gl-pill-storm">Reverted by the unit</span>';
   if (st === 'heating') {
     // GridWarm has it switched on; say what the unit is really doing.
     const doing = hpDoing(z);
     const mine = doing && (z.dhw ? doing.what === 'dhw' : doing.what === 'heating');
-    if (!doing || mine) return `<span class="gl-pill gl-pill-charge">🔥 ${z.dhw ? 'Heating the tank' : 'Heating'}</span>`;
+    if (!doing || mine) return `<span class="gl-pill gl-pill-charge">${z.dhw ? 'Heating the tank' : 'Heating'}</span>`;
     if (doing.what === 'defrost') return '<span class="gl-pill gl-pill-charge">On · unit defrosting</span>';
     if (doing.running) return `<span class="gl-pill gl-pill-eco">On · unit busy with ${z.dhw ? 'the house' : 'hot water'}</span>`;
     return `<span class="gl-pill gl-pill-eco">On · ${z.dhw ? 'unit not heating the tank yet' : 'compressor resting'}</span>`;
@@ -1702,12 +1790,12 @@ function houseStatusPill(z, d) {
   if (st === 'off') {
     if (z.dhw) {
       const w = z.dhw;
-      const hhmm0 = iso => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
-      if (w.status === 'waiting') return `<span class="gl-pill gl-pill-eco">Off — next run ${hhmm0(w.window_start)}</span>`;
-      if (w.status === 'skipped') return '<span class="gl-pill gl-pill-eco">Off — tank covers today\'s use</span>';
-      return '<span class="gl-pill gl-pill-eco">Off — tank warm enough</span>';
+      const hhmm0 = iso => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-';
+      if (w.status === 'waiting') return `<span class="gl-pill gl-pill-eco">Off, next run ${hhmm0(w.window_start)}</span>`;
+      if (w.status === 'skipped') return '<span class="gl-pill gl-pill-eco">Off, tank covers today\'s use</span>';
+      return '<span class="gl-pill gl-pill-eco">Off, tank warm enough</span>';
     }
-    return '<span class="gl-pill gl-pill-eco">Off — warm enough</span>';
+    return '<span class="gl-pill gl-pill-eco">Off, warm enough</span>';
   }
   return '<span class="gl-pill gl-pill-eco">Waiting for first tick</span>';
 }
@@ -1759,7 +1847,7 @@ function hwEntitySelect(hw, key, label, groups, hint = '') {
   // Same dropdown as the space heating form, but saving on change.
   const current = String(hw[key] ?? '');
   const seen = new Set();
-  let options = `<option value="" ${current === '' ? 'selected' : ''}>— none —</option>`;
+  let options = `<option value="" ${current === '' ? 'selected' : ''}>None</option>`;
   if (gridwarmEntities) {
     for (const g of groups) {
       for (const id of (gridwarmEntities[g] || []).slice().sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)))) {
@@ -1767,48 +1855,48 @@ function hwEntitySelect(hw, key, label, groups, hint = '') {
         options += `<option value="${esc(id)}" ${id === current ? 'selected' : ''}>${esc(entityLabel(id))}</option>`;
       }
     }
-  } else if (current) options += `<option disabled>loading entity list…</option>`;
+  } else if (current) options += `<option disabled>loading entity list...</option>`;
   if (current && !seen.has(current)) options += `<option value="${esc(current)}" selected>${esc(current)}${gridwarmEntities ? ' (not found in HA)' : ''}</option>`;
-  return `<div><div class="lbl">${label}</div><select class="gl-inp" onchange="hwSet('${key}', this)">${options}</select>${hint ? `<div style="color:var(--dim);font-size:10px;margin-top:2px">${hint}</div>` : ''}</div>`;
+  return `<div><div class="lbl">${label}</div><select class="gl-inp" onchange="hwSet('${key}', this)">${options}</select>${hint ? `<div style="color:var(--dim);font-size:12px;margin-top:2px">${hint}</div>` : ''}</div>`;
 }
 function renderHotWaterSettings(hw) {
   if (!hw) return '';
   const num = (key, label, step, hint = '') =>
-    `<div><div class="lbl">${label}</div><input class="gl-inp" type="number" step="${step}" value="${esc(String(hw[key] ?? ''))}" onchange="hwSet('${key}', this)">${hint ? `<div style="color:var(--dim);font-size:10px;margin-top:2px">${hint}</div>` : ''}</div>`;
+    `<div><div class="lbl">${label}</div><input class="gl-inp" type="number" step="${step}" value="${esc(String(hw[key] ?? ''))}" onchange="hwSet('${key}', this)">${hint ? `<div style="color:var(--dim);font-size:12px;margin-top:2px">${hint}</div>` : ''}</div>`;
   const txt = (key, label, hint = '') =>
-    `<div><div class="lbl">${label}</div><input class="gl-inp" value="${esc(String(hw[key] ?? ''))}" onchange="hwSet('${key}', this)">${hint ? `<div style="color:var(--dim);font-size:10px;margin-top:2px">${hint}</div>` : ''}</div>`;
+    `<div><div class="lbl">${label}</div><input class="gl-inp" value="${esc(String(hw[key] ?? ''))}" onchange="hwSet('${key}', this)">${hint ? `<div style="color:var(--dim);font-size:12px;margin-top:2px">${hint}</div>` : ''}</div>`;
   return `
     <details ${hwOpen ? 'open' : ''} ontoggle="hwOpen = this.open; if (this.open) loadGridwarmEntities();">
-      <summary style="cursor:pointer;color:var(--ink);font-weight:600;margin-top:14px">⚙️ Hot water settings</summary>
-      <div class="gl-sub" style="margin-top:6px">Each field saves as you change it; the engine picks it up on its next tick. The unit's own hot water logic is untouched — GridWarm only decides when the DHW circuit gets power. Turn the unit's own DHW timer off on its panel if you can; if not, GridWarm switches the circuit straight back off within seconds whenever the timer turns it on outside the planned window.</div>
+      <summary style="cursor:pointer;color:var(--ink);font-weight:600;margin-top:14px">Hot water settings</summary>
+      <div class="gl-sub" style="margin-top:6px">Each field saves as you change it; the engine picks it up on its next tick. The unit's own hot water logic is untouched, GridWarm only decides when the DHW circuit gets power. Turn the unit's own DHW timer off on its panel if you can; if not, GridWarm switches the circuit straight back off within seconds whenever the timer turns it on outside the planned window.</div>
       <div class="gl-sh-grid" style="margin-top:10px">
         <div><div class="lbl">Show this zone</div><label style="font-size:12px;color:var(--ink)"><input type="checkbox" ${hw.configured ? 'checked' : ''} onchange="hwSet('configured', this)"> predicted, planned and shown</label></div>
         ${txt('name', 'Zone name')}
         ${hwEntitySelect(hw, 'tank_temp_entity', 'Tank temperature', ['temperature', 'sensor'])}
         ${hwEntitySelect(hw, 'target_temp_entity', 'Tank setpoint (the "standard")', ['number'], 'Read from the unit, so change it there.')}
-        ${hwEntitySelect(hw, 'start_hysteresis_entity', 'Unit top-up margin (dT5_ON)', ['number'], 'The unit only heats once the tank is this far below its setpoint. Keep it small (2°C) on the unit — GridWarm decides when.')}
-        ${hwEntitySelect(hw, 'control_entity', 'DHW circuit power switch', ['switch'], 'The switch the unit\'s own timer drives — never a "forced tank heating" switch (immersion heater).')}
+        ${hwEntitySelect(hw, 'start_hysteresis_entity', 'Unit top-up margin (dT5_ON)', ['number'], 'The unit only heats once the tank is this far below its setpoint. Keep it small (2°C) on the unit, GridWarm decides when.')}
+        ${hwEntitySelect(hw, 'control_entity', 'DHW circuit power switch', ['switch'], 'The switch the unit\'s own timer drives, never a "forced tank heating" switch (immersion heater).')}
         ${hwEntitySelect(hw, 'heating_entity', '"Heating hot water now" sensor', ['sensor', 'switch'])}
-        ${txt('heating_entity_state', '…and the value that means heating', 'e.g. DHW')}
-        ${num('control_safety_min_temp', 'Floor °C — force a run below this', 1, '20 = effectively off; the ready-by times and the daily guarantee do the work.')}
-        ${txt('ready_by_times', 'Ready by (time@°C, comma-separated)', 'e.g. 19:30@45 — at least 45°C by 19:30. GridWarm predicts the tank then and heats in the cheapest window before it, just hot enough. A time on its own means the unit\'s setpoint. Night only: the night run is sized for it, and a day the tank has been drawn down (10°C or more below the night fill) gets a top-up before it.')}
+        ${txt('heating_entity_state', '...and the value that means heating', 'e.g. DHW')}
+        ${num('control_safety_min_temp', 'Floor °C, force a run below this', 1, '20 = effectively off; the ready-by times and the daily guarantee do the work.')}
+        ${txt('ready_by_times', 'Ready by (time@°C, comma-separated)', 'e.g. 19:30@45, at least 45°C by 19:30. GridWarm predicts the tank then and heats in the cheapest window before it, just hot enough. A time on its own means the unit\'s setpoint. Night only: the night run is sized for it, and a day the tank has been drawn down (10°C or more below the night fill) gets a top-up before it.')}
         <div><div class="lbl">Tank loses heat to</div><select class="gl-inp" onchange="hwSet('tank_ambient', this)">
           <option value="house" ${hw.tank_ambient === 'house' ? 'selected' : ''}>the house (indoors, airing cupboard)</option>
           <option value="outdoor" ${hw.tank_ambient === 'outdoor' ? 'selected' : ''}>the outdoors (loft, garage, outhouse)</option></select>
-          <div style="color:var(--dim);font-size:10px;margin-top:2px">Sets how much hotter the nightly run goes in winter so the tank lasts the day.</div></div>
-        <div><div class="lbl">Low and slow</div><label style="font-size:12px;color:var(--ink)"><input type="checkbox" ${hw.quiet_runs ? 'checked' : ''} onchange="hwSet('quiet_runs', this)"> silent mode during each run — slower compressor, better COP, quieter at night</label></div>
-        ${num('max_daily_setpoint', 'Nightly run: never above °C', 1, '55 keeps it on the heat pump alone — above that the unit uses the immersion.')}
-        <div><div class="lbl">Once a night</div><label style="font-size:12px;color:var(--ink)"><input type="checkbox" ${hw.night_only ? 'checked' : ''} onchange="hwSet('night_only', this)"> one run a night to the temperature below — never at peak unless the tank drops below the top-up figure. Ready-by times become a prediction only.</label></div>
+          <div style="color:var(--dim);font-size:12px;margin-top:2px">Sets how much hotter the nightly run goes in winter so the tank lasts the day.</div></div>
+        <div><div class="lbl">Low and slow</div><label style="font-size:12px;color:var(--ink)"><input type="checkbox" ${hw.quiet_runs ? 'checked' : ''} onchange="hwSet('quiet_runs', this)"> silent mode during each run, slower compressor, better COP, quieter at night</label></div>
+        ${num('max_daily_setpoint', 'Nightly run: never above °C', 1, '55 keeps it on the heat pump alone, above that the unit uses the immersion.')}
+        <div><div class="lbl">Once a night</div><label style="font-size:12px;color:var(--ink)"><input type="checkbox" ${hw.night_only ? 'checked' : ''} onchange="hwSet('night_only', this)"> one run a night to the temperature below, never at peak unless the tank drops below the top-up figure. Ready-by times become a prediction only.</label></div>
         ${txt('night_window', 'Night window (HH:MM-HH:MM)', 'The cheap overnight hours the nightly run must fall in.')}
-        ${num('night_target', 'Nightly run heats to °C', 1, 'One fill a day — enough to last until the next night.')}
-        ${num('top_up_below', 'Otherwise only top up below °C', 1, 'Outside the nightly run, heat only if the tank drops below this — to the normal setpoint, and a low tank in the evening waits for the night.')}
+        ${num('night_target', 'Nightly run heats to °C', 1, 'One fill a day, enough to last until the next night.')}
+        ${num('top_up_below', 'Otherwise only top up below °C', 1, 'Outside the nightly run, heat only if the tank drops below this, to the normal setpoint, and a low tank in the evening waits for the night.')}
         ${num('run_minutes', 'Window length, minutes', 5, 'How long the circuit is powered for per run.')}
-        ${num('max_interval_hours', 'Run at least every … hours', 1, '0 = no guarantee, only the floor and learned usage.')}
+        ${num('max_interval_hours', 'Run at least every ... hours', 1, '0 = no guarantee, only the floor and learned usage.')}
         ${num('flow_margin', 'DHW flow above setpoint, °C', 1, 'For the COP estimate per slot.')}
         <div><div class="lbl">Legionella cycle</div><label style="font-size:12px;color:var(--ink)"><input type="checkbox" ${hw.legionella_enabled ? 'checked' : ''} onchange="hwSet('legionella_enabled', this)"> heat to the temperature below and hold it, regularly</label></div>
         ${num('legionella_temp', 'Legionella temperature °C', 1)}
         ${num('legionella_hold_minutes', 'Hold for, minutes', 5)}
-        ${num('legionella_interval_days', 'Every … days', 1)}
+        ${num('legionella_interval_days', 'Every ... days', 1)}
         ${num('cop_eta', 'COP factor (fraction of Carnot)', 0.01)}
         ${hwEntitySelect(hw, 'cop_entity', 'Live COP', ['sensor'])}
         ${hwEntitySelect(hw, 'external_temp_entity', 'Outdoor temperature', ['temperature', 'sensor'], 'Blank = auto, from the weather entity.')}
@@ -1816,7 +1904,7 @@ function renderHotWaterSettings(hw) {
         <div><div class="lbl">Tank size</div><select class="gl-inp" onchange="hwSet('tank_litres', this)">
           ${[90, 120, 150, 170, 180, 200, 210, 250, 300, 400].concat([Number(hw.tank_litres)]).filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a - b)
             .map(v => `<option value="${v}" ${Number(hw.tank_litres) === v ? 'selected' : ''}>${v} litres</option>`).join('')}
-        </select><div style="color:var(--dim);font-size:10px;margin-top:2px">Sets run lengths, how long the tank lasts, and the shower estimate.</div></div>
+        </select><div style="color:var(--dim);font-size:12px;margin-top:2px">Sets run lengths, how long the tank lasts, and the shower estimate.</div></div>
         ${num('heat_loss_watts', 'Standing loss, W', 5)}
         ${num('heat_max_power', 'Heat pump DHW output, W', 100)}
         ${num('heating_cop', 'Assumed DHW COP (no live sensor)', 0.05)}
@@ -1829,8 +1917,8 @@ function renderHotWaterHero(d) {
   if (!z) return '';
   const w = z.dhw;
   const c = z.control || {};
-  const n1 = (v, dp = 1, unit = '') => (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) ? '—' : `${Number(v).toFixed(dp)}${unit}`;
-  const t = iso => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—';
+  const n1 = (v, dp = 1, unit = '') => (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) ? '-' : `${Number(v).toFixed(dp)}${unit}`;
+  const t = iso => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-';
   const day = iso => iso ? (new Date(iso).toDateString() === new Date().toDateString() ? 'today' : 'tomorrow') : '';
   const winter = (w.daily_target && Number(w.daily_target) > Number(w.setpoint) + 0.5)
     ? ` · tonight to ${n1(w.daily_target, 0, '°C')} to last the day (loses ~${n1(w.daily_loss_c, 0)}°C/day to ${n1(w.tank_ambient_temp, 0, '°C')} surroundings)`
@@ -1841,14 +1929,14 @@ function renderHotWaterHero(d) {
   const tankTile = `<div class="gl-tile"><div class="lbl">Tank</div><div class="val num">${n1(z.current_temp, 1, '°C')}</div><div class="sub"><b style="color:var(--ink)">heats to ${n1(w.setpoint, 0, '°C')}</b>${spCtl} · topped up when below ${n1(Number(w.setpoint) - Number(w.start_hysteresis), 0, '°C')}${z.showers_available != null ? (Number(z.showers_available) < 0.5 ? ' · below shower temperature' : ` · about ${Math.round(Number(z.showers_available))} showers in it`) : ''}${winter}${readyLine}</div></div>`;
   const startPoint = n1(Number(w.setpoint) - Number(w.start_hysteresis), 0, '°C');
   const status = w.status || (w.committed ? 'running' : w.skipped_covered ? 'skipped' : (w.needed ? 'waiting' : 'not_needed'));
-  const windowText = `${t(w.window_start)}–${t(w.window_end)} ${day(w.window_start)} at ${n1(w.window_price, 1, 'p')} / COP ${n1(w.window_cop, 2)}`;
+  const windowText = `${t(w.window_start)}-${t(w.window_end)} ${day(w.window_start)} at ${n1(w.window_price, 1, 'p')} / COP ${n1(w.window_cop, 2)}`;
   const runTile = status === 'running'
-    ? `<div class="gl-tile"><div class="lbl">Run</div><div class="val" style="font-size:16px;color:var(--green)">🔥 Running now</div><div class="sub">until ${t(w.window_end)} · ${w.will_heat ? 'tank below the start point, so it is heating' : 'tank already above the unit’s start point — nothing to do'}</div></div>`
+    ? `<div class="gl-tile"><div class="lbl">Run</div><div class="val" style="font-size:16px;color:var(--green)">Running now</div><div class="sub">until ${t(w.window_end)} · ${w.will_heat ? 'tank below the start point, so it is heating' : 'tank already above the unit’s start point, nothing to do'}</div></div>`
     : status === 'skipped'
       ? `<div class="gl-tile"><div class="lbl">Run</div><div class="val" style="font-size:16px">Skipped</div><div class="sub">tank already covers the usage expected before the next chance</div></div>`
       : status === 'not_needed'
-        ? `<div class="gl-tile"><div class="lbl">Run</div><div class="val" style="font-size:16px">Not needed</div><div class="sub">tank ${n1(z.current_temp, 0, '°C')} — within 2°C or so of the setpoint, nothing to top up (below ${startPoint} it will). Once it drops, the cheapest window as of now would be ${windowText}${Number(w.deadline_hours) < 48 ? `; forced within ${n1(w.deadline_hours, 1, ' h')} regardless` : ''}</div></div>`
-        : `<div class="gl-tile"><div class="lbl">Next run</div><div class="val num" style="font-size:18px">${t(w.window_start)} to ${t(w.window_end)} <span style="font-size:11px;color:var(--dim)">${day(w.window_start)}</span></div><div class="sub">${w.reason === 'rota_preheat' ? `Rota Watch pre-heat: heating to ${n1(w.daily_target, 0, '°C')} before the rota block starts.` : w.reason === 'legionella' ? `Weekly legionella cycle is due (heat to ${n1((w.legionella || {}).temp, 0, '°C')}, hold ${n1((w.legionella || {}).hold_minutes, 0)} min).` : w.reason === 'ready_by' && w.ready_target ? `Needs ${n1(w.ready_target.temp, 0, '°C')} by ${w.ready_target.label || t(w.ready_target.by)} and would be ~${n1(w.ready_target.predicted, 0, '°C')} by then, so it heats to ${n1(w.daily_target, 0, '°C')}.` : w.reason === 'low' ? 'Tank is low, so a top-up is due.' : w.reason === 'guarantee' ? 'Daily run guarantee is up.' : `Tank is below ${startPoint}, so a top-up is due.`} Cheapest slot ${Number(w.deadline_hours) < 48 ? `before the deadline (${n1(w.deadline_hours, 1, ' h')} from now${w.ready_by ? `, the ${t(w.ready_by)} usage` : ''})` : 'in the next 24 h'}: ${n1(w.window_price, 1, 'p')} electricity at COP ${n1(w.window_cop, 2)} = <b>${n1(w.window_score, 1, 'p')}</b> per kWh of hot water. Right now it would be ${n1(w.price_now, 1, 'p')} at COP ${n1(w.cop_now, 2)} = ${n1((Number(w.price_now) / Math.max(Number(w.cop_now) || 1, 0.1)), 1, 'p')}.</div></div>`;
+        ? `<div class="gl-tile"><div class="lbl">Run</div><div class="val" style="font-size:16px">Not needed</div><div class="sub">tank ${n1(z.current_temp, 0, '°C')}, within 2°C or so of the setpoint, nothing to top up (below ${startPoint} it will). Once it drops, the cheapest window as of now would be ${windowText}${Number(w.deadline_hours) < 48 ? `; forced within ${n1(w.deadline_hours, 1, ' h')} regardless` : ''}</div></div>`
+        : `<div class="gl-tile"><div class="lbl">Next run</div><div class="val num" style="font-size:18px">${t(w.window_start)} to ${t(w.window_end)} <span style="font-size:12px;color:var(--dim)">${day(w.window_start)}</span></div><div class="sub">${w.reason === 'rota_preheat' ? `Rota Watch pre-heat: heating to ${n1(w.daily_target, 0, '°C')} before the rota block starts.` : w.reason === 'legionella' ? `Weekly legionella cycle is due (heat to ${n1((w.legionella || {}).temp, 0, '°C')}, hold ${n1((w.legionella || {}).hold_minutes, 0)} min).` : w.reason === 'ready_by' && w.ready_target ? `Needs ${n1(w.ready_target.temp, 0, '°C')} by ${w.ready_target.label || t(w.ready_target.by)} and would be ~${n1(w.ready_target.predicted, 0, '°C')} by then, so it heats to ${n1(w.daily_target, 0, '°C')}.` : w.reason === 'low' ? 'Tank is low, so a top-up is due.' : w.reason === 'guarantee' ? 'Daily run guarantee is up.' : `Tank is below ${startPoint}, so a top-up is due.`} Cheapest slot ${Number(w.deadline_hours) < 48 ? `before the deadline (${n1(w.deadline_hours, 1, ' h')} from now${w.ready_by ? `, the ${t(w.ready_by)} usage` : ''})` : 'in the next 24 h'}: ${n1(w.window_price, 1, 'p')} electricity at COP ${n1(w.window_cop, 2)} = <b>${n1(w.window_score, 1, 'p')}</b> per kWh of hot water. Right now it would be ${n1(w.price_now, 1, 'p')} at COP ${n1(w.cop_now, 2)} = ${n1((Number(w.price_now) / Math.max(Number(w.cop_now) || 1, 0.1)), 1, 'p')}.</div></div>`;
   const days = Math.round(Number(w.usage_days_learned) || 0);
   const lgx = w.legionella || {};
   const lgTile = lgx.enabled ? (() => {
@@ -1857,10 +1945,10 @@ function renderHotWaterHero(d) {
     if (lgx.phase === 'heating') { val = `Heating to ${n1(lgx.temp, 0, '°C')}`; sub = `then held ${n1(lgx.hold_minutes, 0)} min`; }
     else if (lgx.phase === 'holding') { const m = lgx.hold_start ? Math.floor((Date.now() - new Date(lgx.hold_start).getTime()) / 60000) : 0; val = `Holding ${n1(lgx.temp, 0, '°C')}`; sub = `${m} of ${n1(lgx.hold_minutes, 0)} min${lgx.immersion_used === 'yes' ? ' · immersion helped' : ''}`; }
     else if (lgx.phase === 'due') { val = 'Due'; sub = `next run (${t(w.window_start)}) heats to ${n1(lgx.temp, 0, '°C')} and holds ${n1(lgx.hold_minutes, 0)} min${lgx.last_failed ? ' · last attempt didn’t finish' : ''}`; }
-    else { val = ago === 0 ? 'Done today' : `Done ${ago} day${ago === 1 ? '' : 's'} ago`; sub = `next due ${lgx.next_due ? new Date(lgx.next_due).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : '—'}${lgx.immersion_used === 'yes' ? ' · last one used the immersion' : ''}`; }
+    else { val = ago === 0 ? 'Done today' : `Done ${ago} day${ago === 1 ? '' : 's'} ago`; sub = `next due ${lgx.next_due ? new Date(lgx.next_due).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : '-'}${lgx.immersion_used === 'yes' ? ' · last one used the immersion' : ''}`; }
     return `<div class="gl-tile"><div class="lbl">Legionella</div><div class="val" style="font-size:16px">${val}</div><div class="sub">${sub}</div></div>`;
   })() : '';
-  const usageTile = `<div class="gl-tile"><div class="lbl">Usage learned</div><div class="val num">${n1(w.expected_24h_kwh, 1, ' kWh')}</div><div class="sub">${days === 0 ? 'nothing learned yet — it starts logging tonight and builds a picture over the first few days' : `expected next 24 h, from ${days} day${days === 1 ? '' : 's'} of watching the tank${days < 3 ? ' — still learning' : ''}`}</div></div>`;
+  const usageTile = `<div class="gl-tile"><div class="lbl">Usage learned</div><div class="val num">${n1(w.expected_24h_kwh, 1, ' kWh')}</div><div class="sub">${days === 0 ? 'nothing learned yet, it starts logging tonight and builds a picture over the first few days' : `expected next 24 h, from ${days} day${days === 1 ? '' : 's'} of watching the tank${days < 3 ? ', still learning' : ''}`}</div></div>`;
   const pauseBtn = c.pause_helper
     ? (c.paused && d.gridwarm_control_mode === 'active'
         ? `<button class="gl-btn-sm" onclick="setGridwarmPause('${c.pause_helper}', false)">Resume</button>`
@@ -1876,7 +1964,7 @@ function renderHotWaterHero(d) {
       ${pauseBtn}
     </div>
     <div class="gl-hero">${tankTile}${runTile}${lgTile}${usageTile}</div>
-    ${w.slots && w.slots.length ? `<div style="margin-top:12px"><div class="lbl" style="margin-bottom:6px">Next 24 hours — cost of a kWh of hot water per half-hour (price ÷ COP)${w.status === 'running' || w.status === 'waiting' ? ', planned run in green' : ', no run needed'}; learned usage below</div>${renderDhwChart(w)}</div>` : ''}`;
+    ${w.slots && w.slots.length ? `<div style="margin-top:12px"><div class="lbl" style="margin-bottom:6px">Next 24 hours, cost of a kWh of hot water per half-hour (price ÷ COP)${w.status === 'running' || w.status === 'waiting' ? ', planned run in green' : ', no run needed'}; learned usage below</div>${renderDhwChart(w)}</div>` : ''}`;
 }
 // A chart with axes: gridlines inside the SVG, tick labels as HTML on
 // either side (an SVG scaled with preserveAspectRatio=none stretches
@@ -1968,10 +2056,10 @@ function renderHouseHero(d) {
   const f = z.flow || null;
   const hp = z.hp || {};
   const c = z.control || {};
-  const n1 = (v, dp = 1, unit = '') => (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) ? '—' : `${Number(v).toFixed(dp)}${unit}`;
+  const n1 = (v, dp = 1, unit = '') => (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) ? '-' : `${Number(v).toFixed(dp)}${unit}`;
   const roomTile = z.current_temp === null || z.current_temp === undefined
-    ? `<div class="gl-tile"><div class="lbl">Room</div><div class="val" style="color:var(--amber);font-size:16px">no reading</div><div class="sub">room sensor unavailable — heating held on at ${n1(c.flow_setpoint, 0, '°C')} flow until it returns</div></div>`
-    : `<div class="gl-tile"><div class="lbl">${z.rooms_averaged ? `House (${Math.round(Number(z.rooms_averaged))} rooms)` : 'Room'}</div><div class="val num">${n1(z.current_temp, 1, '°C')}</div><div class="sub">outside ${n1(z.external_temp, 1, '°C')}${z.reading_from_fallback ? ` · <span style="color:var(--amber)">from fallback sensor (${esc(String(z.reading_from_fallback).split('.').pop())}) — primary unavailable</span>` : ''}</div></div>`;
+    ? `<div class="gl-tile"><div class="lbl">Room</div><div class="val" style="color:var(--amber);font-size:16px">no reading</div><div class="sub">room sensor unavailable, heating held on at ${n1(c.flow_setpoint, 0, '°C')} flow until it returns</div></div>`
+    : `<div class="gl-tile"><div class="lbl">${z.rooms_averaged ? `House (${Math.round(Number(z.rooms_averaged))} rooms)` : 'Room'}</div><div class="val num">${n1(z.current_temp, 1, '°C')}</div><div class="sub">outside ${n1(z.external_temp, 1, '°C')}${z.reading_from_fallback ? ` · <span style="color:var(--amber)">from fallback sensor (${esc(String(z.reading_from_fallback).split('.').pop())}), primary unavailable</span>` : ''}</div></div>`;
   // Following a room thermostat: show what GridWarm is actually using (that
   // thermostat's setpoint), not the saved fallback.
   const shs = d.space_heating_settings || {};
@@ -1981,8 +2069,8 @@ function renderHouseHero(d) {
   const applying = followEnt ? (pendingTarget !== null && Math.abs(pendingTarget - liveTarget) > 0.05)
                              : Math.abs(savedTarget - liveTarget) > 0.05;
   const nightLine = shs.night_setback_enabled ? `<div class="sub">nights ${n1(shs.night_setback_temp, 1, '°C')} ${esc(shs.night_setback_window || '')}, warm again by the end</div>` : '';
-  const followLine = followEnt ? `<div class="sub">set on ${esc(followEnt.split('.').pop().replace(/_/g, ' '))} — its dial or app changes it too</div>` : '';
-  const targetTile = `<div class="gl-tile"><div class="lbl">Target</div><div class="val num"><span class="gl-target-val">${n1(savedTarget, 1, '°C')}</span><span class="gl-stepper"><button title="−0.5 °C" onclick="setZoneTargetTo((pendingTarget ?? ${savedTarget}) - 0.5)">−</button><button title="+0.5 °C" onclick="setZoneTargetTo((pendingTarget ?? ${savedTarget}) + 0.5)">+</button></span></div>${applying ? '<div class="sub" style="color:var(--amber)">applying — GridWarm re-plans within 30 seconds</div>' : ''}${followLine}${nightLine}<div class="sub">may drift ${n1(d.space_heating_settings && d.space_heating_settings.comfort_below, 1)}° below / ${n1(d.space_heating_settings && d.space_heating_settings.comfort_above, 1)}° above for cheaper slots</div></div>`;
+  const followLine = followEnt ? `<div class="sub">set on ${esc(followEnt.split('.').pop().replace(/_/g, ' '))}, its dial or app changes it too</div>` : '';
+  const targetTile = `<div class="gl-tile"><div class="lbl">Target</div><div class="val num"><span class="gl-target-val">${n1(savedTarget, 1, '°C')}</span><span class="gl-stepper"><button title="−0.5 °C" onclick="setZoneTargetTo((pendingTarget ?? ${savedTarget}) - 0.5)">−</button><button title="+0.5 °C" onclick="setZoneTargetTo((pendingTarget ?? ${savedTarget}) + 0.5)">+</button></span></div>${applying ? '<div class="sub" style="color:var(--amber)">applying, GridWarm re-plans within 30 seconds</div>' : ''}${followLine}${nightLine}<div class="sub">may drift ${n1(d.space_heating_settings && d.space_heating_settings.comfort_below, 1)}° below / ${n1(d.space_heating_settings && d.space_heating_settings.comfort_above, 1)}° above for cheaper slots</div></div>`;
   const flowTile = c.flow_entity
     ? `<div class="gl-tile"><div class="lbl">Flow setpoint</div><div class="val num">${c.commanded === false ? '<span style="font-size:16px;color:var(--dim)">off</span>' : n1(c.flow_setpoint, 0, '°C')}</div><div class="sub">unit set to ${n1(hp.flow_setpoint_live, 0, '°C')} · water out ${n1(hp.flow_temp, 0, '°C')} / back ${n1(hp.return_temp, 0, '°C')}${f && c.commanded !== false ? ` · plan wants ${n1(f.flow_setpoint_wanted, 0, '°C')}` : ''}</div></div>`
     : '';
@@ -1996,7 +2084,7 @@ function renderHouseHero(d) {
             const nxt = (f.plan || []).find(p => Number(p.heat_kwh) > 0.001);
             const when = nxt ? new Date(nxt.x) : null;
             const label = when ? `${when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${when.toDateString() === new Date().toDateString() ? '' : ' tomorrow'}` : null;
-            return `<div class="gl-tile"><div class="lbl">Plan</div><div class="val" style="font-size:16px">${label ? `Off now · heats from ${label}` : 'No heat in the next 24 h'}</div><div class="sub">${label ? `at ${nxt.flow || '—'}°C flow, COP ${n1(nxt.cop, 1)}` : 'the house stays in its band on its own'} · next 24 h ${n1(f.plan_elec_kwh_today, 1, ' kWh')} ≈ £${n1(f.plan_cost_today, 2)}</div></div>`;
+            return `<div class="gl-tile"><div class="lbl">Plan</div><div class="val" style="font-size:16px">${label ? `Off now · heats from ${label}` : 'No heat in the next 24 h'}</div><div class="sub">${label ? `at ${nxt.flow || '-'}°C flow, COP ${n1(nxt.cop, 1)}` : 'the house stays in its band on its own'} · next 24 h ${n1(f.plan_elec_kwh_today, 1, ' kWh')} ≈ £${n1(f.plan_cost_today, 2)}</div></div>`;
           })()
         : `<div class="gl-tile"><div class="lbl">Plan</div><div class="val num">${n1(f.required_kw, 1, ' kW')}</div><div class="sub">needed now · predicted COP ${n1(f.predicted_cop, 2)} · today ${n1(f.plan_elec_kwh_today, 1, ' kWh')} ≈ £${n1(f.plan_cost_today, 2)}${f.plan_status === 'fallback' ? ' · <span style="color:var(--amber)">solver unavailable, steady-state plan</span>' : ''}</div></div>`)
     : '';
@@ -2008,7 +2096,7 @@ function renderHouseHero(d) {
         : `<button class="gl-btn-sm" onclick="setGridwarmPause('${c.pause_helper}', true)">Pause</button>`)
     : '';
   const pricingNote = f && f.pricing_mode
-    ? `<div class="gl-sub" style="margin-top:6px">${f.pricing_mode === 'battery' ? 'Electricity priced via the battery plan: cheap-rate energy from the battery where it covers the heating, the tariff only where GridLock expects it to run flat or export — so most of the day the plan is simply chasing COP.' : f.pricing_mode === 'cop' ? 'Prices ignored: the plan minimises electricity, i.e. maximises COP.' : 'Priced at the import tariff, as if there were no battery.'}</div>`
+    ? `<div class="gl-sub" style="margin-top:6px">${f.pricing_mode === 'battery' ? 'Electricity priced via the battery plan: cheap-rate energy from the battery where it covers the heating, the tariff only where GridLock expects it to run flat or export, so most of the day the plan is simply chasing COP.' : f.pricing_mode === 'cop' ? 'Prices ignored: the plan minimises electricity, i.e. maximises COP.' : 'Priced at the import tariff, as if there were no battery.'}</div>`
     : '';
   const learned = `${pricingNote}<div class="gl-sub" style="margin-top:8px">Learned so far: radiators ${n1(z.learned_emitter_w_at_dt50, 0, ' W')} at ΔT50 (started ${n1(z.config_emitter_w_at_dt50, 0)}), COP factor ${n1(z.learned_cop_eta, 2)} (started ${n1(z.config_cop_eta, 2)}${(z.cop_breakdown || {}).week ? `, set daily from the heat pump's own meters: COP ${n1(z.cop_breakdown.week, 1)} over the last week` : (z.measured_runs || []).length ? `, from ${(z.measured_runs || []).length} measured run${(z.measured_runs || []).length === 1 ? '' : 's'}` : ', no measurements yet'}), thermal mass ${n1(z.learned_thermal_mass, 0, ' Wh/°C')} (started ${n1(z.config_thermal_mass, 0)}), compressor minimum ${n1(z.learned_min_output_w, 0, ' W')} (${z.min_output_learned === 'yes' ? 'learned from your unit' : 'default, learns once it has run steadily'}), heat loss ${n1(z.learned_heat_loss_degrees, 4)} °C/h/°C from ${Math.round(Number(z.thermal_learning_observations) || 0)} cooling observations.</div>`;
   return `
@@ -2020,7 +2108,7 @@ function renderHouseHero(d) {
     </div>
     ${c.blocked && c.blocked.length ? `<div class="gl-sub" style="color:var(--amber);margin-top:4px">${esc(c.blocked.join(' · '))}</div>` : ''}
     <div class="gl-hero">${roomTile}${targetTile}${flowTile}${hpTile}${planTile}</div>
-    ${f && f.plan && f.plan.length ? `<div style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Next 24 hours — planned heat per half-hour, room temperature against target</div>${renderHeatPlanChart(z, d)}</div>` : ''}
+    ${f && f.plan && f.plan.length ? `<div style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Next 24 hours, planned heat per half-hour, room temperature against target</div>${renderHeatPlanChart(z, d)}</div>` : ''}
     ${learned}`;
 }
 function renderHeatPlanChart(z, d) {
@@ -2119,7 +2207,7 @@ async function addWarranty() {
     }
     ['gl-warranty-name', 'gl-warranty-install-date', 'gl-warranty-years',
      'gl-warranty-cap', 'gl-warranty-retention'].forEach(id => { field(id).value = ''; });
-  } catch (e) { window.alert('Failed to add — network error.'); }
+  } catch (e) { window.alert('Failed to add, network error.'); }
   warrantyBusy = false;
   refresh();
 }
@@ -2143,7 +2231,7 @@ async function saveEvSchedule() {
   const field = id => document.getElementById(id);
   const hours = field('gl-ev-hours').value.trim();
   // 0 is a valid explicit "off"; anything else below half an hour is
-  // almost certainly a typo (e.g. scientific notation like "1e-9") —
+  // almost certainly a typo (e.g. scientific notation like "1e-9") -
   // confirmed a stray value like that passed a bare 0-24 range check
   // and got saved for real, then displayed back as "1e-9" with no way
   // to tell it apart from a genuine, if oddly small, setting.
@@ -2162,7 +2250,7 @@ async function saveEvSchedule() {
     });
     const result = await resp.json();
     if (!resp.ok) { window.alert(result.error || 'Failed to save.'); evScheduleBusy = false; return; }
-  } catch (e) { window.alert('Failed to save — network error.'); }
+  } catch (e) { window.alert('Failed to save, network error.'); }
   evScheduleBusy = false;
   refresh();
 }
@@ -2173,35 +2261,35 @@ function renameZoneFromEl(el) {
   renameZone(decodeURIComponent(el.dataset.realName), decodeURIComponent(el.dataset.displayName));
 }
 function renderGridwarmModeToggle(mode) {
-  const opts = [['read_only', 'READ-ONLY'], ['active', 'ACTIVE']];
+  const opts = [['read_only', 'Read only'], ['active', 'Active']];
   const seg = opts.map(([val, label]) =>
     `<button class="gl-seg-btn gl-gridwarm-mode-btn${val === mode ? ' active' : ''}" data-mode="${val}" onclick="setGridwarmMode('${val}')">${label}</button>`
   ).join('');
   return `<div class="gl-segmented" style="display:inline-flex">${seg}</div>`;
 }
 function renderHeaderRight(d) {
-  const modes = [['eco', 'ECO'], ['balanced', 'BALANCED'], ['max_profit', 'MAX PROFIT']];
+  const modes = [['eco', 'Eco'], ['balanced', 'Balanced'], ['max_profit', 'Max profit']];
   const active = d.mode_override && d.mode_override !== 'auto' ? d.mode_override : d.mode_active;
   const seg = modes.map(([val, label]) =>
     `<button class="gl-seg-btn${val === active ? ' active' : ''}" data-mode="${val}" onclick="setMode('${val}')">${label}</button>`
   ).join('');
   const w = d.weather;
   const weatherHtml = w
-    ? `<span class="gl-weather-icon">${esc(w.icon)}</span><span class="temp">${w.temp === null || w.temp === undefined ? '—' : Math.round(w.temp) + (w.unit || '°C')}</span><span>${esc(w.name)}</span>`
+    ? `<span class="gl-weather-icon">${esc(w.icon)}</span><span class="temp">${w.temp === null || w.temp === undefined ? '-' : Math.round(w.temp) + (w.unit || '°C')}</span><span>${esc(w.name)}</span>`
     : `<span style="color:var(--dim)">No weather entity found</span>`;
   const solarBand = Number(d.solar_today_kwh) >= 20 ? 'High' : Number(d.solar_today_kwh) >= 8 ? 'Medium' : 'Low';
   const stormActive = d.storm_state === 'Active';
   const rotaActive = d.rota_state === 'Active';
   const offGrid = d.grid_state === 'Off Grid';
   const gridPill = d.grid_state
-    ? `<span class="gl-storm-pill ${offGrid ? 'active' : 'clear'}" title="${esc(d.grid_reason)}">${offGrid ? '🔌 OFF GRID' : '🟢 On Grid'}</span>`
+    ? `<span class="gl-storm-pill ${offGrid ? 'active' : 'clear'}" title="${esc(d.grid_reason)}">${offGrid ? 'Off grid' : 'On grid'}</span>`
     : '';
   document.getElementById('gl-nav-right').innerHTML = `
     <div class="gl-segmented">${seg}</div>
     <div class="gl-weather">${weatherHtml}</div>
-    <span class="gl-solar-pill" style="color:var(--amber)">☀️ Solar: ${Number(d.solar_today_kwh).toFixed(1)} kWh (${solarBand})</span>
-    <span class="gl-storm-pill ${stormActive ? 'active' : 'clear'}" title="${esc(d.storm_reason)}">${stormActive ? '🌩️ Storm Watch: Active' : '🟢 Storm Watch: Clear'}</span>
-    <span class="gl-storm-pill ${rotaActive ? 'active' : 'clear'}" title="${esc(rotaActive ? (d.rota.summary || d.rota_reason) : d.rota_reason)}">${rotaActive ? '🗼 Rota Watch: Active' : '🟢 Rota Watch: Clear'}</span>
+    <span class="gl-solar-pill">Solar today ${Number(d.solar_today_kwh).toFixed(1)} kWh (${solarBand})</span>
+    <span class="gl-storm-pill ${stormActive ? 'active' : 'clear'}" title="${esc(d.storm_reason)}">${stormActive ? 'Storm Watch on' : 'Storm Watch clear'}</span>
+    <span class="gl-storm-pill ${rotaActive ? 'active' : 'clear'}" title="${esc(rotaActive ? (d.rota.summary || d.rota_reason) : d.rota_reason)}">${rotaActive ? 'Rota Watch on' : 'Rota Watch clear'}</span>
     ${gridPill}
   `;
 }
@@ -2210,8 +2298,8 @@ function priceClass(pence, cheapP) {
   if (pence >= cheapP * 2.5) return 'price-peak';
   return 'price-mid';
 }
-// plan_table is columns+rows (array-of-arrays, not array-of-objects —
-// see gridlock.py's publish_plan for why) — this reads one named
+// plan_table is columns+rows (array-of-arrays, not array-of-objects -
+// see gridlock.py's publish_plan for why) - this reads one named
 // column out as a plain array, everywhere the JS needs plan data.
 function planCol(table, name) {
   if (!table || !table.columns || !table.rows) return [];
@@ -2265,8 +2353,8 @@ function renderFlow(f, bypassActive, house) {
     battery: f.battery_charging || f.battery_discharging,
   };
   const col = {
-    solar: '#f5b942', grid: bypassActive ? '#fb923c' : (f.exporting ? '#5ec8e5' : '#e8a33d'),
-    home: '#c4b5fd', car: '#60a5fa', heatpump: '#f87171', battery: '#4ade80',
+    solar: '#F0A35C', grid: bypassActive ? '#E5675A' : (f.exporting ? '#8FB8DE' : '#F08A3C'),
+    home: '#E6DCCB', car: '#8FB8DE', heatpump: '#E5675A', battery: '#A5C48F',
   };
   const kwOf = { solar: f.pv_kw, grid: f.grid_kw, home: f.home_kw, car: f.ev_kw, heatpump: f.heatpump_kw };
   // Towards the battery (true) or away from it.
@@ -2280,7 +2368,7 @@ function renderFlow(f, bypassActive, house) {
   const wireEls = wires.map(([k, pts]) => {
     const d = 'M' + pts.map((p) => at(p).map((v) => v.toFixed(1)).join(',')).join(' L');
     const live = on[k];
-    const base = `<path d="${d}" fill="none" stroke="${live ? col[k] : '#3a4454'}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" opacity="${live ? 0.6 : 0.55}">${live ? '<animate attributeName="opacity" values=".35;.75;.35" dur="2.6s" repeatCount="indefinite"/>' : ''}</path>`;
+    const base = `<path d="${d}" fill="none" stroke="${live ? col[k] : '#3A3630'}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" opacity="${live ? 0.6 : 0.55}">${live ? '<animate attributeName="opacity" values=".35;.75;.35" dur="2.6s" repeatCount="indefinite"/>' : ''}</path>`;
     if (!live) return base;
     const sh = Math.min(1, num(kwOf[k]) / maxKw), dur = (3.4 - 1.9 * sh).toFixed(2);
     const pulse = (delay) => `<path d="${d}" pathLength="100" fill="none" stroke="${col[k]}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"
@@ -2313,9 +2401,9 @@ function renderFlow(f, bypassActive, house) {
     const c = col[it.k];
     return `<path d="M${sx.toFixed(1)},${sy.toFixed(1)} L${ax.toFixed(1)},${ay.toFixed(1)}" fill="none" stroke="${c}" stroke-width="1.5" opacity="${live ? 0.7 : 0.3}"/>
       <circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="${live ? 6 : 5}" fill="${c}" opacity="${live ? 1 : 0.45}"/>
-      <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" font-size="40" font-weight="600" fill="${live ? '#f1f5f9' : '#9aa5b5'}" style="font-variant-numeric:tabular-nums">${it.val}</text>
-      <text x="${lx.toFixed(1)}" y="${(ly + 32).toFixed(1)}" text-anchor="${anchor}" font-size="20" letter-spacing="3" fill="${c}" opacity="${live ? 0.95 : 0.55}">${esc(it.cap.toUpperCase())}</text>
-      ${it.sub ? `<text x="${lx.toFixed(1)}" y="${(ly + 60).toFixed(1)}" text-anchor="${anchor}" font-size="21" fill="${live ? c : '#6b7686'}">${esc(it.sub)}</text>` : ''}`;
+      <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" font-size="40" font-weight="600" fill="${live ? '#F5F2EC' : '#B3ADA3'}" style="font-variant-numeric:tabular-nums">${it.val}</text>
+      <text x="${lx.toFixed(1)}" y="${(ly + 32).toFixed(1)}" text-anchor="${anchor}" font-size="22" fill="${c}" opacity="${live ? 0.95 : 0.55}">${esc(it.cap.charAt(0).toUpperCase() + it.cap.slice(1).toLowerCase())}</text>
+      ${it.sub ? `<text x="${lx.toFixed(1)}" y="${(ly + 60).toFixed(1)}" text-anchor="${anchor}" font-size="21" fill="${live ? c : '#8A847A'}">${esc(it.sub)}</text>` : ''}`;
   }).join('');
   // Crop to the house and its figures.
   const bb = house.bbox || [0, 0, IW, IH];
@@ -2331,7 +2419,7 @@ function renderFlow(f, bypassActive, house) {
     ${wireEls}${labels}
   </svg></div>${f.ev_protected ? '<div style="text-align:center;color:var(--violet);font-size:13px;margin-top:8px">EV/PV Bypass: battery locked while the car charges</div>' : ''}`;
 }
-// Column order is gridlock.py's publish_plan()'s plan_table.columns —
+// Column order is gridlock.py's publish_plan()'s plan_table.columns -
 // read positionally rather than assuming it, so this can't silently
 // drift if that list's order ever changes.
 function planRowObjects(table) {
@@ -2339,31 +2427,28 @@ function planRowObjects(table) {
   const cols = table.columns;
   // Defensive: a row with the wrong length would otherwise silently
   // misassign every value after the gap to the wrong column name (seen
-  // in practice from a stray NaN upstream shortening a row) — skip a
+  // in practice from a stray NaN upstream shortening a row) - skip a
   // malformed row rather than render misleading numbers from it.
   const bad = table.rows.filter(r => r.length !== cols.length).length;
   if (bad) {
-    console.warn(`plan_table: ${bad} row(s) don't match the ${cols.length}-column shape — skipping them.`);
+    console.warn(`plan_table: ${bad} row(s) don't match the ${cols.length}-column shape, skipping them.`);
   }
   return table.rows
     .filter(row => row.length === cols.length)
     .map(row => Object.fromEntries(cols.map((c, i) => [c, row[i]])));
 }
 // Value-relative heat for the plan table's PV/Load/Charge/Battery kWh
-// columns — unlike price (heatColor above), there's no absolute
+// columns - unlike price (heatColor above), there's no absolute
 // reference point for a kWh figure that means anything across different
 // sites/battery sizes, so this scales against the max value actually
 // present in the currently-displayed rows instead. higherIsBetter=true
 // for PV (more solar is always better); false for Load/Charge/Battery
-// (less drawn from those is better — a quiet, cheap slot).
+// (less drawn from those is better - a quiet, cheap slot).
 function magnitudeColor(value, maxValue, higherIsBetter) {
   if (!(maxValue > 0)) return 'transparent';
   const frac = Math.min(1, Math.max(0, Number(value) / maxValue));
-  const goodness = higherIsBetter ? frac : 1 - frac;
-  const r = Math.round(239 - goodness * (239 - 52));
-  const g = Math.round(68 + goodness * (211 - 68));
-  const b = Math.round(68 + goodness * (153 - 68));
-  return `rgba(${r},${g},${b},.16)`;
+  // How big, not good or bad: one neutral tint (the price columns carry the colour).
+  return frac > 0.001 ? `rgba(238,234,227,${(frac * 0.10).toFixed(3)})` : 'transparent';
 }
 function renderLoadManagement(lm) {
   if (!lm || !lm.fuse_amps) return '';
@@ -2376,11 +2461,11 @@ function renderLoadManagement(lm) {
   const throttled = lm.state === 'throttle';
   const color = throttled ? 'var(--amber)' : 'var(--green)';
   const banner = throttled
-    ? `<div class="gl-bypass-banner">⚡ LOAD MANAGEMENT ACTIVE — battery charging limited to ${safeChargeKw.toFixed(1)}kW (from ${Number(lm.max_charge_kw || 0).toFixed(1)}kW) to stay clear of your ${fuse.toFixed(0)}A main fuse (never discharges to help, just charges slower)</div>`
+    ? `<div class="gl-bypass-banner">Load management on: battery charging limited to ${safeChargeKw.toFixed(1)}kW (from ${Number(lm.max_charge_kw || 0).toFixed(1)}kW) to stay clear of your ${fuse.toFixed(0)}A main fuse (never discharges to help, just charges slower)</div>`
     : '';
   return `${banner}<div class="gl-wrap">
     <div class="gl-h">Main fuse load management</div>
-    <div class="gl-sub">Site import against your ${fuse.toFixed(0)}A main fuse — starts throttling the battery's own charge rate above ${warn.toFixed(0)}A, down to 0 only if other loads alone leave no headroom at all above ${critical.toFixed(0)}A. Never discharges to help — GridLock can't control the EV charger, hot tub, or heat pump directly, so charging slower is the only lever it has.</div>
+    <div class="gl-sub">Site import against your ${fuse.toFixed(0)}A main fuse, starts throttling the battery's own charge rate above ${warn.toFixed(0)}A, down to 0 only if other loads alone leave no headroom at all above ${critical.toFixed(0)}A. Never discharges to help, GridLock can't control the EV charger, hot tub, or heat pump directly, so charging slower is the only lever it has.</div>
     <div class="gl-bar">
       <div class="lbl"><span>${a.toFixed(1)}A</span><span>${fuse.toFixed(0)}A fuse</span></div>
       <div class="gl-track">
@@ -2419,8 +2504,8 @@ function renderWarranties(items) {
     // has to happen there instead (deleting it here would just get
     // silently re-added on the very next tick anyway).
     const deleteBtn = w.source === 'dashboard'
-      ? `<span style="color:var(--dim);cursor:pointer" title="Remove" onclick="deleteWarrantyFromEl(this)" data-name="${encodeURIComponent(w.name)}">🗑</span>`
-      : `<span style="color:var(--dim);font-size:11px" title="Defined in apps.yaml -- edit/remove it there">from apps.yaml</span>`;
+      ? `<span style="color:var(--dim);cursor:pointer" title="Remove" onclick="deleteWarrantyFromEl(this)" data-name="${encodeURIComponent(w.name)}">Remove</span>`
+      : `<span style="color:var(--dim);font-size:12px" title="Defined in apps.yaml -- edit/remove it there">from apps.yaml</span>`;
     return `<div style="margin-bottom:18px">
       <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px">
         <span><b>${esc(w.name)}</b> ${deleteBtn}</span>
@@ -2433,47 +2518,47 @@ function renderWarranties(items) {
       <div class="gl-grid" style="margin-top:8px">
         <div class="gl-tile"><div class="lbl">Lifetime discharge</div><div class="val num" style="font-size:16px">${Number(w.lifetime_discharge_kwh).toFixed(0)} kWh</div></div>
         <div class="gl-tile"><div class="lbl">Lifetime charge</div><div class="val num" style="font-size:16px">${Number(w.lifetime_charge_kwh).toFixed(0)} kWh</div></div>
-        <div class="gl-tile"><div class="lbl">Equivalent full cycles</div><div class="val num" style="font-size:16px">${w.equivalent_full_cycles != null ? Number(w.equivalent_full_cycles).toFixed(1) : '—'}</div></div>
+        <div class="gl-tile"><div class="lbl">Equivalent full cycles</div><div class="val num" style="font-size:16px">${w.equivalent_full_cycles != null ? Number(w.equivalent_full_cycles).toFixed(1) : '-'}</div></div>
       </div>` : ''}
     </div>`;
   }).join('');
   return `<div class="gl-wrap">
     <div class="gl-h">Component warranties</div>
-    <div class="gl-sub">Sigenergy's SigenStor battery warranty is throughput-based, not a cycle count — covered for its own warranty period or until a fixed total energy throughput is reached, whichever comes first (figures from published EU documentation, not confirmed UK-specific — see DOCS.md). Everything else here is a plain calendar countdown. Discharge energy is what's tracked against a throughput cap; charge is shown alongside for reference.</div>
-    ${rows || '<div style="color:var(--dim);font-size:12px;margin-bottom:14px">Nothing tracked yet — add one below.</div>'}
+    <div class="gl-sub">Sigenergy's SigenStor battery warranty is throughput-based, not a cycle count, covered for its own warranty period or until a fixed total energy throughput is reached, whichever comes first (figures from published EU documentation, not confirmed UK-specific, see DOCS.md). Everything else here is a plain calendar countdown. Discharge energy is what's tracked against a throughput cap; charge is shown alongside for reference.</div>
+    ${rows || '<div style="color:var(--dim);font-size:12px;margin-bottom:14px">Nothing tracked yet, add one below.</div>'}
     <div class="lbl" style="margin:6px 0 8px">Add a component</div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:end">
-      <div><div class="lbl" style="font-size:10px">Name</div><input id="gl-warranty-name" type="text" placeholder="e.g. Battery" style="background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:140px"></div>
-      <div><div class="lbl" style="font-size:10px">Install date (DD-MM-YYYY)</div><input id="gl-warranty-install-date" type="text" placeholder="22-07-2026" style="background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:130px"></div>
-      <div><div class="lbl" style="font-size:10px">Years</div><input id="gl-warranty-years" type="number" placeholder="10" style="background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:70px"></div>
-      <div><div class="lbl" style="font-size:10px">Throughput cap (MWh, battery only)</div><input id="gl-warranty-cap" type="number" step="0.01" placeholder="optional" style="background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:110px"></div>
-      <div><div class="lbl" style="font-size:10px">Capacity retention %</div><input id="gl-warranty-retention" type="number" placeholder="optional" style="background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:100px"></div>
+      <div><div class="lbl" style="font-size:12px">Name</div><input id="gl-warranty-name" type="text" placeholder="e.g. Battery" style="background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:140px"></div>
+      <div><div class="lbl" style="font-size:12px">Install date (DD-MM-YYYY)</div><input id="gl-warranty-install-date" type="text" placeholder="22-07-2026" style="background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:130px"></div>
+      <div><div class="lbl" style="font-size:12px">Years</div><input id="gl-warranty-years" type="number" placeholder="10" style="background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:70px"></div>
+      <div><div class="lbl" style="font-size:12px">Throughput cap (MWh, battery only)</div><input id="gl-warranty-cap" type="number" step="0.01" placeholder="optional" style="background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:110px"></div>
+      <div><div class="lbl" style="font-size:12px">Capacity retention %</div><input id="gl-warranty-retention" type="number" placeholder="optional" style="background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:100px"></div>
       <button class="gl-btn-sm" style="padding:7px 14px" onclick="addWarranty()">Add</button>
     </div>
   </div>`;
 }
 function renderEvSchedule(ev) {
   const hours = ev.daily_charge_hours != null ? ev.daily_charge_hours : '';
-  // Only shown once Agile import is actually selected — a "safe to set
+  // Only shown once Agile import is actually selected - a "safe to set
   // up ahead of time, stays dormant" card for a tariff you're not on
   // just reads as clutter, not a helpful head start. Exception: a
   // previously-saved value that wouldn't pass today's validation (e.g.
   // a stray "1e-9" saved before a sanity floor existed) still needs a
-  // way to be fixed — hiding the card unconditionally would strand
+  // way to be fixed - hiding the card unconditionally would strand
   // that value with no path to ever correct it via the UI.
   const savedHoursInvalid = hours !== '' && Number(hours) > 0 && Number(hours) < 0.5;
   if (!ev.on_agile && !savedHoursInvalid) return '';
   const notifyP = ev.high_price_notify_p != null ? ev.high_price_notify_p : 15.0;
   const statusLine = ev.on_agile
-    ? '<span style="color:var(--green)">On Agile import</span> — active once daily charge hours is set below.'
-    : '<span style="color:var(--warn, #fbbf24)">Not on Agile import</span> — but the saved value below needs fixing (won\'t take effect until you are).';
+    ? '<span style="color:var(--green)">On Agile import</span>, active once daily charge hours is set below.'
+    : '<span style="color:var(--warn, #F08A3C)">Not on Agile import</span>, but the saved value below needs fixing (won\'t take effect until you are).';
   return `<div class="gl-wrap">
     <div class="gl-h">EV charging on Agile</div>
-    <div class="gl-sub">Octopus's own Intelligent dispatch already schedules EV charging for Intelligent Octopus Go; Agile has no equivalent. GridLock finds the cheapest contiguous window of the length below in the real published Agile rates each hour and writes it onto your Hypervolt's own schedule directly. Always charges in the cheapest window it can find even on an expensive day — the notify threshold below just flags those days instead of skipping them.</div>
+    <div class="gl-sub">Octopus's own Intelligent dispatch already schedules EV charging for Intelligent Octopus Go; Agile has no equivalent. GridLock finds the cheapest contiguous window of the length below in the real published Agile rates each hour and writes it onto your Hypervolt's own schedule directly. Always charges in the cheapest window it can find even on an expensive day, the notify threshold below just flags those days instead of skipping them.</div>
     <div class="gl-sub" style="margin-bottom:10px">${statusLine}</div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:end">
-      <div><div class="lbl" style="font-size:10px">Daily charge hours</div><input id="gl-ev-hours" type="number" min="0" max="24" step="0.5" value="${esc(String(hours))}" placeholder="e.g. 6" style="background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:90px"></div>
-      <div><div class="lbl" style="font-size:10px">Notify above (p/kWh)</div><input id="gl-ev-notify-p" type="number" min="0" step="0.5" value="${esc(String(notifyP))}" style="background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:90px"></div>
+      <div><div class="lbl" style="font-size:12px">Daily charge hours</div><input id="gl-ev-hours" type="number" min="0" max="24" step="0.5" value="${esc(String(hours))}" placeholder="e.g. 6" style="background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:90px"></div>
+      <div><div class="lbl" style="font-size:12px">Notify above (p/kWh)</div><input id="gl-ev-notify-p" type="number" min="0" step="0.5" value="${esc(String(notifyP))}" style="background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit;width:90px"></div>
       <button class="gl-btn-sm" style="padding:7px 14px" onclick="saveEvSchedule()">Save</button>
     </div>
   </div>`;
@@ -2487,24 +2572,24 @@ function renderEvTiles(evs, assistOn) {
     const range = typeof v.range_km === 'number' ? ` · ${Math.round(v.range_km)} km` : '';
     const bar = pct === null ? '' : `<div class="gl-soc-mini-track" style="margin-top:4px;position:relative;width:100%"><div class="gl-soc-mini-fill" style="width:${Math.max(0, Math.min(100, pct))}%"></div>${limit === null ? '' : `<div style="position:absolute;top:-2px;bottom:-2px;left:${limit}%;width:2px;background:var(--ink);opacity:.6"></div>`}</div>`;
     return `<div class="gl-tile"><div class="lbl">${esc(v.name || 'EV')}</div>
-      <div class="val num" style="color:var(--cyan)">${pct === null ? '—' : Math.round(pct) + '%'}</div>${bar}
-      <div style="color:var(--dim);font-size:10px;margin-top:4px">${limit === null ? '' : `limit ${Math.round(limit)}% · `}${esc(String(v.charging_state || '').toLowerCase())}${kw}${range}</div>
+      <div class="val num" style="color:var(--cyan)">${pct === null ? '-' : Math.round(pct) + '%'}</div>${bar}
+      <div style="color:var(--dim);font-size:12px;margin-top:4px">${limit === null ? '' : `limit ${Math.round(limit)}% · `}${esc(String(v.charging_state || '').toLowerCase())}${kw}${range}</div>
       ${evNeedLine(v)}${evCostLine(v)}
-      <label style="color:var(--dim);font-size:10px;display:flex;gap:4px;align-items:center;margin-top:4px" title="Off: the car's charging is left to your supplier's smart charging. On: GridLock starts and stops it itself in cheap windows."><input type="checkbox" ${assistOn ? 'checked' : ''} onchange="setEvAssist(this.checked)">GridLock controls charging</label></div>`;
+      <label style="color:var(--dim);font-size:12px;display:flex;gap:4px;align-items:center;margin-top:4px" title="Off: the car's charging is left to your supplier's smart charging. On: GridLock starts and stops it itself in cheap windows."><input type="checkbox" ${assistOn ? 'checked' : ''} onchange="setEvAssist(this.checked)">GridLock controls charging</label></div>`;
   }).join('');
 }
 function evNeedLine(v) {
   if (typeof v.need_kwh !== 'number') return '';
-  if (v.need_kwh < 0.1) return '<div style="color:var(--dim);font-size:10px">at its limit</div>';
+  if (v.need_kwh < 0.1) return '<div style="color:var(--dim);font-size:12px">at its limit</div>';
   const cap = `${v.capacity_learned === true || v.capacity_learned === 'true' ? '' : '~'}${Math.round(v.capacity_kwh)} kWh battery`;
-  return `<div style="color:var(--ink);font-size:10px" title="${esc(cap)}, charging at ${Number(v.rate_kw).toFixed(1)} kW">needs ${v.need_kwh.toFixed(1)} kWh${v.finish ? ` · done ~${esc(new Date(v.finish).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}` : ''}${typeof v.need_cost_gbp === 'number' ? ` · ~£${v.need_cost_gbp.toFixed(2)}` : ''}</div>`;
+  return `<div style="color:var(--ink);font-size:12px" title="${esc(cap)}, charging at ${Number(v.rate_kw).toFixed(1)} kW">needs ${v.need_kwh.toFixed(1)} kWh${v.finish ? ` · done ~${esc(new Date(v.finish).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}` : ''}${typeof v.need_cost_gbp === 'number' ? ` · ~£${v.need_cost_gbp.toFixed(2)}` : ''}</div>`;
 }
 function evCostLine(v) {
   const parts = [];
   if (typeof v.session_kwh === 'number') parts.push(`this charge ${v.session_kwh.toFixed(1)} kWh £${(v.session_cost_gbp || 0).toFixed(2)}`);
   else if (typeof v.last_kwh === 'number') parts.push(`last ${v.last_kwh.toFixed(1)} kWh £${(v.last_cost_gbp || 0).toFixed(2)}${typeof v.last_p_per_mile === 'number' ? ` (${v.last_p_per_mile.toFixed(1)}p/mi)` : ''}`);
   if (typeof v.month_cost_gbp === 'number') parts.push(`month £${v.month_cost_gbp.toFixed(2)}`);
-  return parts.length ? `<div style="color:var(--dim);font-size:10px">${esc(parts.join(' · '))}</div>` : '';
+  return parts.length ? `<div style="color:var(--dim);font-size:12px">${esc(parts.join(' · '))}</div>` : '';
 }
 function renderEvHistory(evs) {
   const cars = (evs || []).filter((v) => v.history && (v.history.months || []).length);
@@ -2537,14 +2622,14 @@ async function setEvAssist(on) {
       body: JSON.stringify({ enabled: on }),
     });
     if (!resp.ok) window.alert('Failed to save.');
-  } catch (e) { window.alert('Failed to save — network error.'); }
+  } catch (e) { window.alert('Failed to save, network error.'); }
   refresh();
 }
 let authoBusy = false;
 const AUTHO_SOURCES = [['solcast_raw', 'Solcast'], ['solcast_corrected', 'Solcast, corrected'], ['autho_p50', 'Autho Solar']];
 function renderAuthoSolar(a) {
   a = a || {};
-  const inp = 'background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit';
+  const inp = 'background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit';
   const t = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
   let status;
   if (!a.has_key) status = '<span style="color:var(--dim)">Off.</span> Add an Autho Solar API key to start comparing.';
@@ -2555,17 +2640,17 @@ function renderAuthoSolar(a) {
   const queued = Math.round(Number(a.queued) || 0);
   if (a.has_key && a.last_fetch) status += ` <span style="color:var(--dim)">Last update ${esc(t(a.last_fetch))}${queued ? `, ${queued} readings waiting to send` : ''}.</span>`;
   const siteSel = (a.sites || []).length > 1
-    ? `<div><div class="lbl" style="font-size:10px">Site</div><select id="gl-autho-site" style="${inp}">${a.sites.map((s) => `<option value="${esc(s.id)}" ${a.site && a.site.id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>` : '';
+    ? `<div><div class="lbl" style="font-size:12px">Site</div><select id="gl-autho-site" style="${inp}">${a.sites.map((s) => `<option value="${esc(s.id)}" ${a.site && a.site.id === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>` : '';
   const settings = `<div class="gl-wrap">
     <div class="gl-h">Autho Solar</div>
     <div class="gl-sub">A second solar forecast that learns your roof from your real generation. GridLock sends it each half-hour of PV output, fetches its forecast, and every evening records tomorrow's forecast from each source so they can be scored against what your panels actually made. Create the key in Autho Solar under your account menu, API keys (read and write).</div>
     <div class="gl-sub" style="margin-bottom:10px">${status}</div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:end">
-      <div><div class="lbl" style="font-size:10px">API key</div><input id="gl-autho-key" type="password" autocomplete="off" placeholder="${a.has_key ? 'saved, paste a new one to replace' : 'paste your Autho Solar key'}" style="${inp};width:260px"></div>
-      <div><div class="lbl" style="font-size:10px">Mode</div><select id="gl-autho-mode" style="${inp}">
+      <div><div class="lbl" style="font-size:12px">API key</div><input id="gl-autho-key" type="password" autocomplete="off" placeholder="${a.has_key ? 'saved, paste a new one to replace' : 'paste your Autho Solar key'}" style="${inp};width:260px"></div>
+      <div><div class="lbl" style="font-size:12px">Mode</div><select id="gl-autho-mode" style="${inp}">
         <option value="compare" ${a.mode !== 'plan' ? 'selected' : ''}>Compare only</option>
         <option value="plan" ${a.mode === 'plan' ? 'selected' : ''}>Use for planning</option></select></div>
-      <div><div class="lbl" style="font-size:10px">Plan with</div><select id="gl-autho-case" style="${inp}">
+      <div><div class="lbl" style="font-size:12px">Plan with</div><select id="gl-autho-case" style="${inp}">
         <option value="p50" ${a.plan_case !== 'p10' ? 'selected' : ''}>Median forecast</option>
         <option value="p10" ${a.plan_case === 'p10' ? 'selected' : ''}>Pessimistic forecast</option></select></div>
       ${siteSel}
@@ -2602,7 +2687,7 @@ function renderAuthoSolar(a) {
     if (!x) return '<td><span style="color:var(--dim)">-</span></td>';
     const errs = AUTHO_SOURCES.map(([s]) => r[s] && r[s].error_pct != null ? Math.abs(r[s].error_pct) : Infinity);
     const best = x.error_pct != null && Math.abs(x.error_pct) === Math.min(...errs);
-    return `<td style="${best ? 'color:var(--green);font-weight:700' : ''}">${x.kwh.toFixed(1)} <span style="color:var(--dim)">(${x.error_pct == null ? '-' : (x.error_pct > 0 ? '+' : '') + x.error_pct.toFixed(0) + '%'})</span>${x.slot_error_pct != null ? `<div style="font-size:11px;color:var(--dim);font-weight:400">half-hours ${x.slot_error_pct.toFixed(0)}% out</div>` : ''}</td>`;
+    return `<td style="${best ? 'color:var(--green);font-weight:700' : ''}">${x.kwh.toFixed(1)} <span style="color:var(--dim)">(${x.error_pct == null ? '-' : (x.error_pct > 0 ? '+' : '') + x.error_pct.toFixed(0) + '%'})</span>${x.slot_error_pct != null ? `<div style="font-size:12px;color:var(--dim);font-weight:400">half-hours ${x.slot_error_pct.toFixed(0)}% out</div>` : ''}</td>`;
   };
   const table = hist.length ? `<div style="overflow-x:auto"><table class="gl-plan"><tr><th>Day</th><th>Actual</th>${AUTHO_SOURCES.map(([, l]) => `<th>${l}</th>`).join('')}</tr>
     ${hist.map((r) => `<tr><td>${esc(dayName(r.date))}</td><td><b>${r.actual_kwh.toFixed(1)}</b></td>${AUTHO_SOURCES.map(([k]) => cell(r, k)).join('')}</tr>`).join('')}</table></div>`
@@ -2725,7 +2810,7 @@ async function loadNotifyServices() {
 }
 function renderNotify(n) {
   notifyLast = n = n || { service: '', alerts: true, summary: true, summary_time: '21:00' };
-  const inp = 'background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit';
+  const inp = 'background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit';
   const opts = [''].concat(notifyServices || []);
   if (n.service && !opts.includes(n.service)) opts.push(n.service);
   const label = (s) => !s ? 'None (HA notifications panel only)' : s.replace(/^notify\.mobile_app_/, 'Phone: ').replace(/^notify\./, '');
@@ -2757,8 +2842,8 @@ async function testNotify() {
 }
 // ---- Heat pump COP tab: the unit's own kWh counters, day by day ----
 // Heating and hot water colours: validated together (dataviz validator,
-// dark surface #111a2c): lightness band, CVD and normal-vision separation.
-const COP_HEAT = '#d97706', COP_DHW = '#3a8fd6';
+// dark surface #1A1916): lightness band, CVD and normal-vision separation.
+const COP_HEAT = '#C46A28', COP_DHW = '#6E9CC6';
 let copLast = null, copBusy = false;
 const copN = (v, d = 1) => (v === null || v === undefined || !Number.isFinite(Number(v))) ? '-' : Number(v).toFixed(d);
 const copDay = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
@@ -2849,7 +2934,7 @@ function renderCop(c) {
     ? `Heat has cost you <b style="color:var(--ink)">${copN(myP, 1)}p</b> per kWh this season; a ${copN((cfg.boiler_eff || 0.9) * 100, 0)}% efficient gas boiler at ${copN(cfg.gas_p, 1)}p per kWh of gas would be <b style="color:var(--ink)">${copN(gasP, 1)}p</b>.`
     : `A ${copN((cfg.boiler_eff || 0.9) * 100, 0)}% efficient gas boiler at ${copN(cfg.gas_p, 1)}p per kWh of gas makes heat at ${copN(gasP, 1)}p per kWh; your own cost per kWh of heat appears once a full day has been priced.`;
   const rows = [...c.days].reverse().map((d) => `<tr style="${d.ok ? '' : 'opacity:.55'}"><td>${esc(copDay(d.date))}</td><td class="num">${copN(d.cop, 1)}</td><td class="num">${copN(d.heating.cop, 1)}</td><td class="num">${copN(d.dhw.cop, 1)}</td><td class="num">${copN(d.heat_kwh, 0)}</td><td class="num">${copN(d.elec_kwh, 1)}</td><td class="num">${copN(d.outdoor, 1)}°</td><td class="num">${copN(d.heating.flow, 0)}°</td><td class="num">${copN(d.heating.hours + d.dhw.hours, 1)} h</td></tr>`).join('');
-  const inp = 'background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:4px 6px;font-family:inherit;width:90px';
+  const inp = 'background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:4px 6px;font-family:inherit;width:90px';
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return `<div class="gl-wrap">
       <div class="gl-h">Heat pump COP</div>
@@ -2920,31 +3005,31 @@ function copShareImage() {
   const W = 1200, H = 630, cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
   const g = cv.getContext('2d');
-  g.fillStyle = '#0b1220'; g.fillRect(0, 0, W, H);
-  g.fillStyle = '#111a2c'; g.fillRect(40, 40, W - 80, H - 80);
+  g.fillStyle = '#141311'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#1A1916'; g.fillRect(40, 40, W - 80, H - 80);
   const font = (w, px) => `${w} ${px}px system-ui, -apple-system, Segoe UI, sans-serif`;
-  g.fillStyle = '#94a3b8'; g.font = font(600, 26); g.fillText((name ? name + "'s " : '') + 'heat pump', 80, 100);
-  g.fillStyle = '#64748b'; g.font = font(400, 22); g.fillText(range, 80, 134);
-  g.fillStyle = '#e2e8f0'; g.font = font(800, 150); g.fillText(copN(s.cop, 1), 76, 300);
-  g.fillStyle = '#94a3b8'; g.font = font(600, 26); g.fillText('seasonal COP (SCOP)', 84, 345);
-  const line = (y, colour, label, val) => { g.fillStyle = colour; g.fillRect(84, y - 16, 18, 18); g.fillStyle = '#e2e8f0'; g.font = font(600, 28); g.fillText(`${label} ${val}`, 114, y); };
+  g.fillStyle = '#B3ADA3'; g.font = font(600, 26); g.fillText((name ? name + "'s " : '') + 'heat pump', 80, 100);
+  g.fillStyle = '#A39D93'; g.font = font(400, 22); g.fillText(range, 80, 134);
+  g.fillStyle = '#EEEAE3'; g.font = font(800, 150); g.fillText(copN(s.cop, 1), 76, 300);
+  g.fillStyle = '#B3ADA3'; g.font = font(600, 26); g.fillText('seasonal COP (SCOP)', 84, 345);
+  const line = (y, colour, label, val) => { g.fillStyle = colour; g.fillRect(84, y - 16, 18, 18); g.fillStyle = '#EEEAE3'; g.font = font(600, 28); g.fillText(`${label} ${val}`, 114, y); };
   line(410, COP_HEAT, 'Heating', copN(s.heating_cop, 1));
   line(456, COP_DHW, 'Hot water', copN(s.dhw_cop, 1));
-  g.fillStyle = '#94a3b8'; g.font = font(400, 24);
+  g.fillStyle = '#B3ADA3'; g.font = font(400, 24);
   g.fillText(`${copN(s.heat_kwh, 0)} kWh of heat from ${copN(s.elec_kwh, 0)} kWh of electricity`, 84, 520);
   if (s.p_per_kwh_heat != null) g.fillText(`Heat at ${copN(s.p_per_kwh_heat, 1)}p/kWh vs ${copN(s.gas_p_per_kwh_heat, 1)}p from a gas boiler`, 84, 556);
   // daily COP bars, right half
   const D = days.slice(-30), x0 = 640, y0 = 520, ch = 330, cw = 480;
   const hi = Math.max(4, 2 * Math.ceil(Math.max(...D.flatMap((d) => [d.heating.cop || 0, d.dhw.cop || 0]), 1) / 2));
-  g.strokeStyle = '#1e293b'; g.lineWidth = 2;
-  [0, hi / 2, hi].forEach((v) => { const y = y0 - v / hi * ch; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + cw, y); g.stroke(); g.fillStyle = '#64748b'; g.font = font(400, 18); g.fillText(copN(v, 0), x0 - 30, y + 6); });
+  g.strokeStyle = '#2B2824'; g.lineWidth = 2;
+  [0, hi / 2, hi].forEach((v) => { const y = y0 - v / hi * ch; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + cw, y); g.stroke(); g.fillStyle = '#A39D93'; g.font = font(400, 18); g.fillText(copN(v, 0), x0 - 30, y + 6); });
   const col = cw / Math.max(1, D.length), bw = Math.max(2, (col - 4) / 2);
   D.forEach((d, i) => [[d.heating.cop, COP_HEAT, 0], [d.dhw.cop, COP_DHW, 1]].forEach(([v, colour, k]) => {
     if (v == null) return;
     const h = Math.min(hi, v) / hi * ch; g.globalAlpha = d.ok ? 1 : 0.4; g.fillStyle = colour;
     g.fillRect(x0 + i * col + 1 + k * (bw + 1), y0 - h, bw, h); g.globalAlpha = 1;
   }));
-  g.fillStyle = '#64748b'; g.font = font(400, 18); g.fillText('COP per day', x0, y0 - ch - 16);
+  g.fillStyle = '#A39D93'; g.font = font(400, 18); g.fillText('COP per day', x0, y0 - ch - 16);
   g.fillText('Made with GridLock', W - 260, H - 60);
   cv.toBlob((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'heat-pump-cop.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }, 'image/png');
 }
@@ -2955,7 +3040,7 @@ function copShareHtml() {
   const D = days.slice(-30), hi = Math.max(4, 2 * Math.ceil(Math.max(...D.flatMap((d) => [d.heating.cop || 0, d.dhw.cop || 0]), 1) / 2)), col = 600 / Math.max(1, D.length), bw = Math.max(2, (col - 4) / 2);
   const bars = D.map((d, i) => [[d.heating.cop, COP_HEAT, 0, 'heating'], [d.dhw.cop, COP_DHW, 1, 'hot water']].map(([v, c, k, l]) => v == null ? '' : `<rect x="${(i * col + 1 + k * (bw + 1)).toFixed(1)}" y="${(200 - Math.min(hi, v) / hi * 190).toFixed(1)}" width="${bw.toFixed(1)}" height="${(Math.min(hi, v) / hi * 190).toFixed(1)}" rx="2" fill="${c}" opacity="${d.ok ? 1 : 0.4}"><title>${e(copDay(d.date))}: ${l} COP ${copN(v, 1)}</title></rect>`).join('')).join('');
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(name ? name + "'s heat pump" : 'Heat pump COP')}</title>
-<style>body{margin:0;background:#0b1220;color:#e2e8f0;font-family:system-ui,-apple-system,Segoe UI,sans-serif}main{max-width:760px;margin:0 auto;padding:32px 16px}.big{font-size:88px;font-weight:800;line-height:1}.dim{color:#94a3b8}.k{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px}table{width:100%;border-collapse:collapse;font-size:14px;margin-top:16px}td,th{padding:6px 4px;border-bottom:1px solid #1e293b;text-align:right}td:first-child,th:first-child{text-align:left}.small{opacity:.55}svg{width:100%;height:auto;margin-top:16px}</style></head>
+<style>body{margin:0;background:#141311;color:#EEEAE3;font-family:system-ui,-apple-system,Segoe UI,sans-serif}main{max-width:760px;margin:0 auto;padding:32px 16px}.big{font-size:88px;font-weight:800;line-height:1}.dim{color:#B3ADA3}.k{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px}table{width:100%;border-collapse:collapse;font-size:14px;margin-top:16px}td,th{padding:6px 4px;border-bottom:1px solid #2B2824;text-align:right}td:first-child,th:first-child{text-align:left}.small{opacity:.55}svg{width:100%;height:auto;margin-top:16px}</style></head>
 <body><main><div class="dim">${e(name ? name + "'s heat pump" : 'Heat pump')} &middot; ${e(range)}</div><div class="big">${copN(s.cop, 1)}</div><div class="dim">seasonal COP (SCOP): ${copN(s.heat_kwh, 0)} kWh of heat from ${copN(s.elec_kwh, 0)} kWh of electricity</div>
 <p><span class="k" style="background:${COP_HEAT}"></span>Heating ${copN(s.heating_cop, 1)} &nbsp; <span class="k" style="background:${COP_DHW}"></span>Hot water ${copN(s.dhw_cop, 1)}</p>
 ${s.p_per_kwh_heat != null ? `<p class="dim">Heat at ${copN(s.p_per_kwh_heat, 1)}p per kWh, against ${copN(s.gas_p_per_kwh_heat, 1)}p from a ${copN((cfg.boiler_eff || 0.9) * 100, 0)}% gas boiler.</p>` : ''}
@@ -3025,7 +3110,7 @@ async function flexResume(id) {
   } catch (e) { window.alert('Failed: network error.'); }
 }
 function flexPicker(i, key, group, value, placeholder) {
-  const inp = 'background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit';
+  const inp = 'background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit';
   const ids = (flexEnts && flexEnts[group]) || [];
   const names = (flexEnts && flexEnts.names) || {};
   if (!ids.length) return `<input value="${esc(value || '')}" placeholder="${esc(placeholder)}" oninput="flexEdit(${i}, '${key}', this)" style="${inp};width:260px">`;
@@ -3055,7 +3140,7 @@ function renderFlexLoads(f) {
   flexLast = f;
   const saved = (f.settings && f.settings.loads) || [];
   if (!flexDraft) flexDraft = saved.map((l) => ({ ...l }));
-  const inp = 'background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit';
+  const inp = 'background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit';
   const views = {};
   (f.loads || []).forEach((r) => { views[r.id] = r; });
   const hrs = (h) => { const v = Number(h) || 0; const hh = Math.floor(v + 1e-6), mm = Math.round((v - hh) * 60); return mm ? `${hh}h ${mm}m` : `${hh}h`; };
@@ -3091,15 +3176,15 @@ function renderFlexLoads(f) {
     const [ws, we] = d._ws !== undefined || d._we !== undefined ? [d._ws || '', d._we || ''] : (d.window ? d.window.split('-') : ['', '']);
     return `<div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px">
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end">
-        <div><div class="lbl" style="font-size:10px">Name</div><input value="${esc(d.name || '')}" maxlength="40" oninput="flexEdit(${i}, 'name', this)" style="${inp};width:160px"></div>
-        <div><div class="lbl" style="font-size:10px">Plug (switch)</div>${flexPicker(i, 'switch', 'switch', d.switch, 'switch.dehumidifier')}</div>
-        <div><div class="lbl" style="font-size:10px">Power sensor</div>${flexPicker(i, 'power', 'power', d.power, 'sensor.dehumidifier_power')}</div>
+        <div><div class="lbl" style="font-size:12px">Name</div><input value="${esc(d.name || '')}" maxlength="40" oninput="flexEdit(${i}, 'name', this)" style="${inp};width:160px"></div>
+        <div><div class="lbl" style="font-size:12px">Plug (switch)</div>${flexPicker(i, 'switch', 'switch', d.switch, 'switch.dehumidifier')}</div>
+        <div><div class="lbl" style="font-size:12px">Power sensor</div>${flexPicker(i, 'power', 'power', d.power, 'sensor.dehumidifier_power')}</div>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-top:10px">
-        <div><div class="lbl" style="font-size:10px">Hours a day (noon to noon)</div><input type="number" min="0.5" max="24" step="0.5" value="${esc(String(d.hours_per_day))}" oninput="flexEdit(${i}, 'hours_per_day', this)" style="${inp};width:80px"></div>
-        <div><div class="lbl" style="font-size:10px">Shortest run</div><select onchange="flexEdit(${i}, 'min_block_min', this)" style="${inp}">${blocks(d.min_block_min)}</select></div>
-        <div><div class="lbl" style="font-size:10px">Only between (optional)</div><input type="time" value="${esc(ws || '')}" onchange="flexWindowEdit(${i}, 'start', this)" style="${inp}"> and <input type="time" value="${esc(we || '')}" onchange="flexWindowEdit(${i}, 'end', this)" style="${inp}"></div>
-        <div><div class="lbl" style="font-size:10px">Power when running (W)</div><input type="number" min="10" max="3500" step="10" value="${esc(String(d.rated_w))}" oninput="flexEdit(${i}, 'rated_w', this)" style="${inp};width:90px"></div>
+        <div><div class="lbl" style="font-size:12px">Hours a day (noon to noon)</div><input type="number" min="0.5" max="24" step="0.5" value="${esc(String(d.hours_per_day))}" oninput="flexEdit(${i}, 'hours_per_day', this)" style="${inp};width:80px"></div>
+        <div><div class="lbl" style="font-size:12px">Shortest run</div><select onchange="flexEdit(${i}, 'min_block_min', this)" style="${inp}">${blocks(d.min_block_min)}</select></div>
+        <div><div class="lbl" style="font-size:12px">Only between (optional)</div><input type="time" value="${esc(ws || '')}" onchange="flexWindowEdit(${i}, 'start', this)" style="${inp}"> and <input type="time" value="${esc(we || '')}" onchange="flexWindowEdit(${i}, 'end', this)" style="${inp}"></div>
+        <div><div class="lbl" style="font-size:12px">Power when running (W)</div><input type="number" min="10" max="3500" step="10" value="${esc(String(d.rated_w))}" oninput="flexEdit(${i}, 'rated_w', this)" style="${inp};width:90px"></div>
         <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" ${d.enabled ? 'checked' : ''} onchange="flexEdit(${i}, 'enabled', this)"> GridLock controls it</label>
         <button class="gl-btn-sm" onclick="flexRemove(${i})">Remove</button>
       </div>
@@ -3128,22 +3213,22 @@ function renderAxle(ax) {
   const rate = ax.rate_gbp != null ? ax.rate_gbp : 1.0;
   const fmt = iso => new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
   const events = (ax.events || []).map(e =>
-    `<li>${esc(fmt(e.start_time))}–${esc(new Date(e.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))} · ${esc(e.import_export)}</li>`).join('');
+    `<li>${esc(fmt(e.start_time))}-${esc(new Date(e.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))} · ${esc(e.import_export)}</li>`).join('');
   let status;
-  if (!ax.has_key) status = '<span style="color:var(--dim)">Off</span> — add your Axle API key to turn it on.';
-  else if (ax.error) status = `<span style="color:var(--warn, #fbbf24)">${esc(ax.error)}</span>`;
-  else if (ax.state === 'Event now') status = '<span style="color:var(--green)">Event running now</span> — exporting at full rate.';
-  else if (events) status = '<span style="color:var(--green)">On</span> — events below.';
-  else status = `<span style="color:var(--green)">On</span> — no events scheduled${ax.last_poll ? ` (checked ${esc(new Date(ax.last_poll).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))})` : ''}.`;
-  const inpStyle = 'background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit';
+  if (!ax.has_key) status = '<span style="color:var(--dim)">Off</span>, add your Axle API key to turn it on.';
+  else if (ax.error) status = `<span style="color:var(--warn, #F08A3C)">${esc(ax.error)}</span>`;
+  else if (ax.state === 'Event now') status = '<span style="color:var(--green)">Event running now</span>, exporting at full rate.';
+  else if (events) status = '<span style="color:var(--green)">On</span>, events below.';
+  else status = `<span style="color:var(--green)">On</span>, no events scheduled${ax.last_poll ? ` (checked ${esc(new Date(ax.last_poll).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))})` : ''}.`;
+  const inpStyle = 'background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px 8px;font-family:inherit';
   return `<div class="gl-wrap">
     <div class="gl-h">Axle grid events</div>
     <div class="gl-sub">Optional. Axle pays for exporting during short grid events, and commands the battery itself while one runs. With your Axle API key here, GridLock reads the event schedule, charges the battery beforehand on cheap rates, keeps enough for the evening, and follows each event instead of fighting it. Storm Watch still comes first. Get the key from the Axle app in <b>Events Only</b> mode (Home Assistant token). No key = off.</div>
     <div class="gl-sub" style="margin-bottom:10px">${status}</div>
     ${events ? `<ul style="margin:0 0 10px 18px;padding:0;font-size:13px">${events}</ul>` : ''}
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:end">
-      <div><div class="lbl" style="font-size:10px">API key</div><input id="gl-axle-key" type="password" autocomplete="off" placeholder="${ax.has_key ? 'saved — paste a new one to replace' : 'paste your Axle key'}" style="${inpStyle};width:260px"></div>
-      <div><div class="lbl" style="font-size:10px">Event payment (£/kWh)</div><input id="gl-axle-rate" type="number" min="0" max="5" step="0.05" value="${esc(String(rate))}" style="${inpStyle};width:90px"></div>
+      <div><div class="lbl" style="font-size:12px">API key</div><input id="gl-axle-key" type="password" autocomplete="off" placeholder="${ax.has_key ? 'saved, paste a new one to replace' : 'paste your Axle key'}" style="${inpStyle};width:260px"></div>
+      <div><div class="lbl" style="font-size:12px">Event payment (£/kWh)</div><input id="gl-axle-rate" type="number" min="0" max="5" step="0.05" value="${esc(String(rate))}" style="${inpStyle};width:90px"></div>
       <button class="gl-btn-sm" style="padding:7px 14px" onclick="saveAxle(false)">Save</button>
       ${ax.has_key ? '<button class="gl-btn-sm" style="padding:7px 14px" onclick="saveAxle(true)">Remove key</button>' : ''}
     </div>
@@ -3166,43 +3251,40 @@ async function saveAxle(clear) {
     const result = await resp.json();
     if (!resp.ok) window.alert(result.error || 'Failed to save.');
     else refresh();
-  } catch (e) { window.alert('Failed to save — network error.'); }
+  } catch (e) { window.alert('Failed to save, network error.'); }
   axleBusy = false;
 }
 function heatColor(pence, cheapP) {
   // Relative to the site's own configured cheap-rate threshold (blue),
-  // scaling up to a deep red by ~2.5x that — adaptive to whatever
+  // scaling up to a deep red by ~2.5x that - adaptive to whatever
   // tariff's actually in use rather than a fixed absolute pence figure
   // that could be meaningless on a different tariff.
   const peakP = Math.max(cheapP * 2.5, cheapP + 15);
-  if (pence <= cheapP) return 'rgba(56,189,248,.16)';
+  if (pence <= cheapP) return 'rgba(143,184,222,.14)';
   const frac = Math.min(1, (pence - cheapP) / (peakP - cheapP));
-  const r = Math.round(56 + frac * (239 - 56));
-  const g = Math.round(189 - frac * (189 - 68));
-  const b = Math.round(248 - frac * (248 - 68));
-  return `rgba(${r},${g},${b},.18)`;
+  return `rgba(240,138,60,${(0.04 + frac * 0.16).toFixed(3)})`;
 }
 function socMiniBar(pct) {
   const p = Math.max(0, Math.min(100, Number(pct) || 0));
-  return `<div class="gl-soc-mini"><div class="gl-soc-mini-track"><div class="gl-soc-mini-fill" style="width:${p}%"></div></div><span class="num" style="font-size:11px">${Math.round(p)}%</span></div>`;
+  return `<div class="gl-soc-mini"><div class="gl-soc-mini-track"><div class="gl-soc-mini-fill" style="width:${p}%"></div></div><span class="num" style="font-size:12px">${Math.round(p)}%</span></div>`;
 }
 function savingSessionTitle(r) {
   // Power Down's import-side baseline is always present when this cell
-  // shows — the export-side baseline (a separate sensor, confirmed real
+  // shows - the export-side baseline (a separate sensor, confirmed real
   // via a user's own HA entity data) only sometimes is, so that part of
   // the tooltip is conditional rather than always claiming an export
   // reward that may not apply this slot.
   const exportBaseline = Number(r.session_export_baseline_kwh) || 0;
   const exportPart = exportBaseline > 0
-    ? ` This window also has its own export baseline (~${exportBaseline.toFixed(2)}kWh) — exporting MORE than that earns the same points, on top of any import-side credit above.`
+    ? ` This window also has its own export baseline (~${exportBaseline.toFixed(2)}kWh), exporting MORE than that earns the same points, on top of any import-side credit above.`
     : ' Exporting is a separate decision here, governed by the export price threshold.';
-  return `Joined Octopus Saving Session (Power Down) — rewards importing LESS than a predicted baseline this window (based on YOUR OWN historic usage for this half-hour, not a guess). Baseline ~${Number(r.session_baseline_kwh).toFixed(2)}kWh vs ${Number(r.grid_kwh).toFixed(2)}kWh actually imported — credit is proportional to that gap, so a small baseline means a small reward even at 0 import; it isn't being left on the table.${exportPart}`;
+  return `Joined Octopus Saving Session (Power Down), rewards importing LESS than a predicted baseline this window (based on YOUR OWN historic usage for this half-hour, not a guess). Baseline ~${Number(r.session_baseline_kwh).toFixed(2)}kWh vs ${Number(r.grid_kwh).toFixed(2)}kWh actually imported, credit is proportional to that gap, so a small baseline means a small reward even at 0 import; it isn't being left on the table.${exportPart}`;
 }
 function renderPlanTable(table, opts) {
   opts = opts || {};
   const rows = planRowObjects(table);
   if (!rows.length) {
-    return '<div style="color:var(--dim)">Waiting for first plan — computes every 5 minutes.</div>';
+    return '<div style="color:var(--dim)">Waiting for first plan, computes every 5 minutes.</div>';
   }
   const shown = opts.limit ? rows.slice(0, opts.limit) : rows;
   const cheapP = Number(opts.cheapP || 10);
@@ -3220,14 +3302,14 @@ function renderPlanTable(table, opts) {
       <td style="background:${heatColor(r.export_p, cheapP)}">${Number(r.export_p).toFixed(1)}p</td>
       <td style="background:${magnitudeColor(r.pv_kwh, maxPv, true)}">${Number(r.pv_kwh).toFixed(2)}</td>
       <td style="background:${magnitudeColor(r.load_kwh, maxLoad, false)}">${Number(r.load_kwh).toFixed(2)}</td>
-      <td class="num" title="GridWarm's planned heat pump electricity this slot (space heating + hot water) — already included in Load">${Number(r.heatpump_kwh) > 0.0005 ? Number(r.heatpump_kwh).toFixed(2) : '—'}</td>
+      <td class="num" title="GridWarm's planned heat pump electricity this slot (space heating + hot water), already included in Load">${Number(r.heatpump_kwh) > 0.0005 ? Number(r.heatpump_kwh).toFixed(2) : '-'}</td>
       <td style="background:${magnitudeColor(r.grid_kwh, maxGrid, false)}">${Number(r.grid_kwh).toFixed(2)}</td>
       <td style="background:${magnitudeColor(r.charge_kwh, maxCharge, false)}">${Number(r.charge_kwh).toFixed(2)}</td>
-      <td class="num" style="background:${magnitudeColor(r.battery_kwh, maxBattery, false)}" title="Battery-side kWh discharged this slot (self-consumption + export combined) — read directly off this row, not a SoC difference against the row above">${Number(r.battery_kwh).toFixed(2)}</td>
+      <td class="num" style="background:${magnitudeColor(r.battery_kwh, maxBattery, false)}" title="Battery-side kWh discharged this slot (self-consumption + export combined), read directly off this row, not a SoC difference against the row above">${Number(r.battery_kwh).toFixed(2)}</td>
       <td>${actionPill(r.action)}</td>
-      <td>${Number(r.dispatch) > 0.5 ? `<span style="color:var(--cyan)">⚡ ${Number(r.ev_kwh).toFixed(2)}</span>` : '—'}</td>
-      <td>${Number(r.saving_session) > 0.5 ? `<span title="${savingSessionTitle(r)}" style="color:#facc15">💰${Number(r.session_reward_p).toFixed(1) !== '0.0' ? `<br><span class="num" style="font-size:11px">+${Number(r.session_reward_p).toFixed(1)}p</span>` : ''}</span>` : '—'}</td>
-      <td>${Number(r.free_electricity) > 0.5 ? `<span title="Free electricity window — every kWh imported this slot costs nothing, so the plan prices import at 0p here." style="color:#4ade80">🆓</span>` : Number(r.power_up_session) > 0.5 ? `<span title="Octopus Power Up (Free Electricity) — credits consuming MORE than a predicted baseline this window (based on YOUR OWN historic usage for this half-hour), at your own unit rate. Baseline ~${Number(r.session_baseline_kwh).toFixed(2)}kWh vs ${Number(r.grid_kwh).toFixed(2)}kWh actually imported — credit is proportional to the excess above that. Separate from export: this rewards using extra power (e.g. charging harder), not selling it." style="color:#4ade80">⚡🆓${Number(r.session_reward_p).toFixed(1) !== '0.0' ? `<br><span class="num" style="font-size:11px">+${Number(r.session_reward_p).toFixed(1)}p</span>` : ''}</span>` : '—'}</td>
+      <td>${Number(r.dispatch) > 0.5 ? `<span style="color:var(--cyan)">${Number(r.ev_kwh).toFixed(2)}</span>` : '-'}</td>
+      <td>${Number(r.saving_session) > 0.5 ? `<span title="${savingSessionTitle(r)}" style="color:#F08A3C">Session${Number(r.session_reward_p).toFixed(1) !== '0.0' ? `<br><span class="num" style="font-size:12px">+${Number(r.session_reward_p).toFixed(1)}p</span>` : ''}</span>` : '-'}</td>
+      <td>${Number(r.free_electricity) > 0.5 ? `<span title="Free electricity window, every kWh imported this slot costs nothing, so the plan prices import at 0p here." style="color:#A5C48F">Free</span>` : Number(r.power_up_session) > 0.5 ? `<span title="Octopus Power Up (Free Electricity), credits consuming MORE than a predicted baseline this window (based on YOUR OWN historic usage for this half-hour), at your own unit rate. Baseline ~${Number(r.session_baseline_kwh).toFixed(2)}kWh vs ${Number(r.grid_kwh).toFixed(2)}kWh actually imported, credit is proportional to the excess above that. Separate from export: this rewards using extra power (e.g. charging harder), not selling it." style="color:#A5C48F">Power Up${Number(r.session_reward_p).toFixed(1) !== '0.0' ? `<br><span class="num" style="font-size:12px">+${Number(r.session_reward_p).toFixed(1)}p</span>` : ''}</span>` : '-'}</td>
       <td>${socMiniBar(r.soc_pct)}</td>
       <td style="color:${Number(r.cost_delta_p) <= 0 ? 'var(--green)' : 'var(--amber)'}">${Number(r.cost_delta_p) > 0 ? '+' : ''}${Number(r.cost_delta_p).toFixed(1)}p</td>
       <td>£${Number(r.total_gbp).toFixed(2)}</td>
@@ -3238,8 +3320,8 @@ function renderPlanTable(table, opts) {
         <th>Grid kWh</th><th>Charge kWh</th><th title="Battery kWh discharged this slot, self-consumption + export combined">Battery kWh</th>
         <th>Action</th>
         <th>EV kWh</th>
-        <th title="Rewards importing LESS than a predicted baseline — not exporting more. These are separate decisions; ECO with 0 grid import is already earning the full credit available.">Saving</th>
-        <th title="🆓 a genuinely free import window (0p for the whole slot). ⚡🆓 Octopus Power Up — credits consuming MORE than a predicted baseline, at your own unit rate; not exporting more, and separate from the export decision.">Free</th>
+        <th title="Rewards importing LESS than a predicted baseline, not exporting more. These are separate decisions; ECO with 0 grid import is already earning the full credit available.">Saving</th>
+        <th title="Free: a genuinely free import window (0p for the whole slot). Power Up: Octopus Power Up, credits consuming MORE than a predicted baseline, at your own unit rate; not exporting more, and separate from the export decision.">Free</th>
         <th>SoC</th>
         <th>Grid £</th><th>Total £</th></tr>
     ${trs}
@@ -3247,15 +3329,15 @@ function renderPlanTable(table, opts) {
 }
 // Groups the flat entities dict (label -> entity_id, from gridlock.py's
 // discovered-entity attributes) into the categories the spec asked for
-// — plus one catch-all so a discovered entity never silently
+// - plus one catch-all so a discovered entity never silently
 // disappears just because it doesn't fit Battery/Inverter/Grid/EV/Weather.
 const ENTITY_CATEGORIES = [
-  { name: 'Battery', icon: '🔋', labels: ['Battery SoC', 'Battery power', 'Battery temp', 'Battery SoH', 'Discharge cutoff (hardware)'] },
-  { name: 'Inverter', icon: '🧠', labels: ['Inverter temp', 'PV power', 'PV energy today'] },
-  { name: 'Grid', icon: '⚡', labels: ['Grid power', 'Import rate', 'Export rate', 'Daily import cost', 'Daily export value', 'Daily standing charge'] },
-  { name: 'EV', icon: '🚗', labels: ['EV charging', 'EV power'], prefix: 'Vehicle: ' },
-  { name: 'Weather & Alerts', icon: '🌩️', labels: ['Storm Watch', 'Rota Watch', 'SSEN postcode'] },
-  { name: 'Tariff & Home', icon: '🏠', labels: ['Supplier', 'IOG dispatch', 'Saving sessions', 'EDF Power Perks events', 'EDF Power Perks registered', 'EDF Flextras registered', 'EDF Sunday Saver', 'Load power'] },
+  { name: 'Battery', icon: '', labels: ['Battery SoC', 'Battery power', 'Battery temp', 'Battery SoH', 'Discharge cutoff (hardware)'] },
+  { name: 'Inverter', icon: '', labels: ['Inverter temp', 'PV power', 'PV energy today'] },
+  { name: 'Grid', icon: '', labels: ['Grid power', 'Import rate', 'Export rate', 'Daily import cost', 'Daily export value', 'Daily standing charge'] },
+  { name: 'EV', icon: '', labels: ['EV charging', 'EV power'], prefix: 'Vehicle: ' },
+  { name: 'Weather and alerts', icon: '', labels: ['Storm Watch', 'Rota Watch', 'SSEN postcode'] },
+  { name: 'Tariff and home', icon: '', labels: ['Supplier', 'IOG dispatch', 'Saving sessions', 'EDF Power Perks events', 'EDF Power Perks registered', 'EDF Flextras registered', 'EDF Sunday Saver', 'Load power'] },
 ];
 function renderEntityCards(entities, weather) {
   entities = entities || {};
@@ -3275,10 +3357,10 @@ function renderEntityCards(entities, weather) {
       ? `<div class="gl-ent-row">
           <span class="gl-ent-dot" style="background:${weather ? 'var(--green)' : 'var(--red)'}"></span>
           <span class="gl-ent-label">Weather</span>
-          <span class="gl-ent-id num">${weather ? esc(weather.entity_id) : 'not found — no weather.* entity in HA'}</span>
+          <span class="gl-ent-id num">${weather ? esc(weather.entity_id) : 'not found, no weather.* entity in HA'}</span>
         </div>` : '';
     return `<div class="gl-ent-card">
-      <div class="gl-ent-card-h"><span>${cat.icon}</span>${esc(cat.name)}</div>
+      <div class="gl-ent-card-h">${esc(cat.name)}</div>
       ${rows}${weatherRow}
     </div>`;
   });
@@ -3289,14 +3371,14 @@ function renderEntityCards(entities, weather) {
 // row's name so "what is E7" doesn't need a web search. Falls back to
 // no tooltip for a name that matches nothing here rather than guessing.
 const TARIFF_TYPE_INFO = [
-  ['intelligent octopus go', 'Smart EV tariff: cheap overnight rate, but the actual dispatch window shifts night to night based on grid conditions. Approximated here as a fixed 23:30–05:30 window, so a small gap from "Current (live rates)" is expected, not a bug.'],
+  ['intelligent octopus go', 'Smart EV tariff: cheap overnight rate, but the actual dispatch window shifts night to night based on grid conditions. Approximated here as a fixed 23:30-05:30 window, so a small gap from "Current (live rates)" is expected, not a bug.'],
   ['octopus go', 'EV tariff: a fixed cheap overnight window every night (no smart shifting).'],
-  ['agile', 'Real half-hourly wholesale-linked rates — no fixed daily pattern, so this row uses actually-published live rates rather than an approximation.'],
+  ['agile', 'Real half-hourly wholesale-linked rates, no fixed daily pattern, so this row uses actually-published live rates rather than an approximation.'],
   ['cosy', 'Cheap rates timed around typical heat-pump usage (morning/afternoon/evening), not just overnight.'],
-  ['flexible', "Octopus's standard single-rate tariff — no time-of-use discount at all."],
+  ['flexible', "Octopus's standard single-rate tariff, no time-of-use discount at all."],
   ['goelectric', "EDF's EV tariff: a fixed cheap overnight window."],
   ['next drive', "E.ON's EV tariff: a fixed cheap overnight window."],
-  ['e7', 'Economy 7 — a legacy tariff *type* offered by many suppliers (not Octopus-specific): a fixed ~7-hour cheap overnight window on a special two-rate meter, standard rate the rest of the day.'],
+  ['e7', 'Economy 7, a legacy tariff *type* offered by many suppliers (not Octopus-specific): a fixed ~7-hour cheap overnight window on a special two-rate meter, standard rate the rest of the day.'],
   ['economy 7', 'A legacy tariff type offered by many suppliers: a fixed ~7-hour cheap overnight window on a special two-rate meter, standard rate the rest of the day.'],
 ];
 function tariffTypeInfo(name) {
@@ -3343,7 +3425,7 @@ function renderTariffCompare(results, activeTariffName) {
     rateParts.push(r.standing_p != null ? `${r.standing_p}p/day standing${r.standing_assumed ? ' (assumed same as yours)' : ''}` : 'standing not configured');
     return `<div class="gl-tariff-row${isBest ? ' is-best' : ''}${isActive ? ' is-active' : ''}">
       <div class="gl-name-col">
-        <span class="gl-name">${esc(r.name)}${r.is_live === false ? ' <span style="color:var(--dim);font-weight:400;font-size:11px">(est.)</span>' : ''}${isBest ? ' 🏆' : ''}${info ? ` <span style="color:var(--dim);cursor:help" title="${esc(info)}">ⓘ</span>` : ''}</span>
+        <span class="gl-name">${esc(r.name)}${r.is_live === false ? ' <span style="color:var(--dim);font-weight:400;font-size:12px">(est.)</span>' : ''}${isBest ? ' <span style="color:var(--green);font-weight:400">(best)</span>' : ''}${info ? ` <span style="color:var(--dim);cursor:help" title="${esc(info)}">ⓘ</span>` : ''}</span>
         <span class="gl-tariff-rates">${esc(rateParts.join(' · '))}</span>
       </div>
       <div class="gl-tariff-track"><div class="gl-tariff-fill" style="width:${pct.toFixed(0)}%"></div></div>
@@ -3351,13 +3433,13 @@ function renderTariffCompare(results, activeTariffName) {
     </div>`;
   }).join('');
   return `
-    <div style="color:var(--dim);font-size:12px;margin-bottom:10px">Lower is better. <span style="color:var(--green)">Credit</span> means you'd end the period in profit; <span style="color:var(--amber)">cost</span> means it's a net expense. Bar length shows how much extra each option would cost you compared with your best one — not its own raw size.</div>
+    <div style="color:var(--dim);font-size:12px;margin-bottom:10px">Lower is better. <span style="color:var(--green)">Credit</span> means you'd end the period in profit; <span style="color:var(--amber)">cost</span> means it's a net expense. Bar length shows how much extra each option would cost you compared with your best one, not its own raw size.</div>
     <div class="gl-tariff-list">${rows}</div>`;
 }
 function renderTariffBacktest(totals, dayCounts) {
   const names = Object.keys(totals || {});
   if (!names.length) {
-    return '<div style="color:var(--dim)">No real usage data yet — this builds up one real day at a time.</div>';
+    return '<div style="color:var(--dim)">No real usage data yet, this builds up one real day at a time.</div>';
   }
   const rows = names.map(name => ({ name, cost: Number(totals[name]), days: Number(dayCounts[name]) || 1 }));
   rows.sort((a, b) => (a.cost / a.days) - (b.cost / b.days));
@@ -3373,7 +3455,7 @@ function renderTariffBacktest(totals, dayCounts) {
       : `<span style="color:var(--amber)">£${r.cost.toFixed(2)} cost</span>`;
     return `<div class="gl-tariff-row${isBest ? ' is-best' : ''}">
       <div class="gl-name-col">
-        <span class="gl-name">${esc(r.name)}${isBest ? ' 🏆' : ''}</span>
+        <span class="gl-name">${esc(r.name)}${isBest ? ' <span style="color:var(--green);font-weight:400">(best)</span>' : ''}</span>
         <span class="gl-tariff-rates">${r.days} real day${r.days === 1 ? '' : 's'}</span>
       </div>
       <div class="gl-tariff-track"><div class="gl-tariff-fill" style="width:${pct.toFixed(0)}%"></div></div>
@@ -3402,7 +3484,7 @@ function fmtTime(iso) {
 function fmtShortDate(dateStr) {
   // dateStr: "YYYY-MM-DD" (daily_cost_history's own date key) -> "4 Aug".
   // Parsed as local, not UTC-shifted-then-relocalized like fmtDate does
-  // for full ISO timestamps — a bare date has no time/zone component to
+  // for full ISO timestamps - a bare date has no time/zone component to
   // shift in the first place.
   try {
     const [y, m, d] = dateStr.split('-').map(Number);
@@ -3411,11 +3493,11 @@ function fmtShortDate(dateStr) {
 }
 function renderLog(entries) {
   if (!entries || !entries.length) {
-    return '<div style="color:var(--dim)">No decisions logged yet — entries appear here as the plan changes.</div>';
+    return '<div style="color:var(--dim)">No decisions logged yet, entries appear here as the plan changes.</div>';
   }
   // The reason text itself already carries the guardrail's own words
-  // (e.g. "(battery at floor — bypass mode)", "Engine error, running
-  // self-consumption: …") — the icon/prefix here just makes a bypass or
+  // (e.g. "(battery at floor - bypass mode)", "Engine error, running
+  // self-consumption: ...") - the icon/prefix here just makes a bypass or
   // fault entry impossible to scroll past without noticing, it isn't
   // inventing new explanatory text gridlock.py didn't already log.
   const rows = entries.map(e => {
@@ -3424,14 +3506,14 @@ function renderLog(entries) {
     <div class="gl-log-row${warn ? ' is-warn' : ''}">
       <span class="gl-log-dot" style="background:${dotColor(e.state)}"></span>
       <span class="gl-log-ts num">${fmtTs(e.ts)}</span>
-      <span class="gl-log-state" style="color:${dotColor(e.state)}">${warn ? '🔴 ' : ''}${esc(e.state)}</span>
+      <span class="gl-log-state" style="color:${dotColor(e.state)}">${esc(e.state)}</span>
       <span class="gl-log-reason">${esc(e.reason)}</span>
     </div>`;
   }).join('');
   return `<div class="gl-log-list">${rows}</div>`;
 }
 // The 3 stacked forecast charts (PV vs load, SoC curve, rate step-bars)
-// are all built from plan_table's own rows — one source of truth, so
+// are all built from plan_table's own rows - one source of truth, so
 // they're perfectly aligned by construction rather than merged from
 // separately-timestamped sensors (which is what this used to do, and
 // could drift out of step if the two curves' horizons ever differed).
@@ -3510,7 +3592,7 @@ function renderForecastTriad(table) {
         ${hasHp ? '<span><span class="gl-legend-dot" style="background:var(--green)"></span>of which heat pump, as GridWarm plans it (kWh)</span>' : ''}
         <span><span class="gl-legend-dot" style="background:var(--cyan)"></span>Battery SoC (%)</span>
       </div>
-      <span style="color:var(--dim);font-size:11px">kWh: 0–${maxE.toFixed(1)} · SoC: 0–100%</span>
+      <span style="color:var(--dim);font-size:12px">kWh: 0-${maxE.toFixed(1)} · SoC: 0-100%</span>
     </div>
     ${chart1}
     <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;margin-top:8px">
@@ -3518,7 +3600,7 @@ function renderForecastTriad(table) {
         <span><span class="gl-legend-dot" style="background:var(--amber)"></span>Import rate (p)</span>
         <span><span class="gl-legend-dot" style="background:var(--cyan)"></span>Export rate (p)</span>
       </div>
-      <span style="color:var(--dim);font-size:11px">±${maxP.toFixed(1)}p from a £0 midline</span>
+      <span style="color:var(--dim);font-size:12px">±${maxP.toFixed(1)}p from a £0 midline</span>
     </div>
     ${chart3}
     ${timeAxis}
@@ -3555,7 +3637,7 @@ function triadLeave() {
 }
 const GRIDWARM_COLORS = ['var(--cyan)', 'var(--amber)', 'var(--violet)', 'var(--green)', 'var(--red)'];
 function renderGridwarmControlCell(control) {
-  if (!control) return '<span style="color:var(--dim)">—</span>';
+  if (!control) return '<span style="color:var(--dim)">-</span>';
   if (control.paused) {
     return `<span class="gl-pill gl-pill-eco">⏸️ Paused</span>
       <button class="gl-btn-sm" onclick="setGridwarmPause('${control.pause_helper}', false)">Resume</button>`;
@@ -3566,19 +3648,19 @@ function renderGridwarmControlCell(control) {
     // written, because the device would ignore it anyway (see
     // control_requires in DOCS.md).
     const fixes = (control.blocked_items || []).map(b =>
-      `<button class="gl-btn-sm" title="${esc(b.entity)} is ${esc(String(b.actual))} — set it to ${esc(b.state)}" onclick="fixRequirement('${esc(b.entity)}', '${esc(b.state)}')">Fix: ${esc(b.entity.split('.').pop().replace(/^loft_heatpump_controller_/, '').replace(/_/g, ' '))} → ${esc(b.state)}</button>`).join(' ');
-    return `<span class="gl-pill gl-pill-bypass" style="cursor:help" title="Not commanding — the device would ignore it until this is fixed:&#10;${esc(control.blocked.join('\n'))}">⛔ Blocked</span> ${fixes} ${pauseBtn}`;
+      `<button class="gl-btn-sm" title="${esc(b.entity)} is ${esc(String(b.actual))}, set it to ${esc(b.state)}" onclick="fixRequirement('${esc(b.entity)}', '${esc(b.state)}')">Fix: ${esc(b.entity.split('.').pop().replace(/^loft_heatpump_controller_/, '').replace(/_/g, ' '))} → ${esc(b.state)}</button>`).join(' ');
+    return `<span class="gl-pill gl-pill-bypass" style="cursor:help" title="Not commanding, the device would ignore it until this is fixed:&#10;${esc(control.blocked.join('\n'))}">Blocked</span> ${fixes} ${pauseBtn}`;
   }
   const statePill = control.commanded === null || control.commanded === undefined
-    ? '<span style="color:var(--dim)">—</span>'
+    ? '<span style="color:var(--dim)">-</span>'
     : control.commanded
-      ? '<span class="gl-pill gl-pill-charge">🔥 Heating</span>'
+      ? '<span class="gl-pill gl-pill-charge">Heating</span>'
       : '<span class="gl-pill gl-pill-eco">Off</span>';
   const rejected = control.rejected
-    ? ` <span class="gl-pill gl-pill-storm" style="cursor:help" title="The device reverted GridWarm's last command (${control.commanded ? 'on' : 'off'}) — it is being re-sent each tick, but something on the unit itself is overriding its switch. On a Midea-style controller check the room-thermostat and weather-compensation settings (see DOCS.md).">⚠️ Reverted</span>`
+    ? ` <span class="gl-pill gl-pill-storm" style="cursor:help" title="The device reverted GridWarm's last command (${control.commanded ? 'on' : 'off'}), it is being re-sent each tick, but something on the unit itself is overriding its switch. On a Midea-style controller check the room-thermostat and weather-compensation settings (see DOCS.md).">Reverted</span>`
     : '';
   const flow = control.flow_entity && control.flow_setpoint !== null && control.flow_setpoint !== undefined
-    ? ` <span style="color:var(--dim);font-size:11px">flow ${Number(control.flow_setpoint).toFixed(0)}°C</span>` : '';
+    ? ` <span style="color:var(--dim);font-size:12px">flow ${Number(control.flow_setpoint).toFixed(0)}°C</span>` : '';
   return `${statePill}${rejected}${flow} ${pauseBtn}`;
 }
 function renderThermalZoneTable(zones) {
@@ -3586,13 +3668,13 @@ function renderThermalZoneTable(zones) {
   const anyShowers = zones.some(z => z.showers_available != null);
   const rows = zones.map(z => `
     <tr>
-      <td><span class="gl-legend-dot" style="background:${z._color}"></span>${esc(z.name)}${z.heating_on ? ' 🔥' : ''}${z.learned_heat_loss_degrees != null ? ` <span style="color:var(--dim);cursor:help" title="Learned from ${z.thermal_learning_observations || 0} real cooling-period observation${z.thermal_learning_observations === 1 ? '' : 's'}:&#10;heat_loss_degrees ${Number(z.learned_heat_loss_degrees).toFixed(4)} (started ${Number(z.config_heat_loss_degrees).toFixed(4)})&#10;heat_loss_watts ${Number(z.learned_heat_loss_watts).toFixed(1)} (started ${Number(z.config_heat_loss_watts).toFixed(1)})&#10;Refines gradually — a single observation can't swing it. Needs 8+ observations spanning a real spread of conditions before both figures are fitted independently; below that, only heat_loss_degrees refines.">🧠</span>` : ''} <span style="color:var(--dim);cursor:pointer" title="Rename zone" onclick="renameZoneFromEl(this)" data-real-name="${encodeURIComponent(z.real_name)}" data-display-name="${encodeURIComponent(z.name)}">✏️</span></td>
-      <td class="num">${z.current_temp === null || z.current_temp === undefined ? '<span style="color:var(--amber)" title="No usable reading from the room temperature entity — a controlled zone is held ON until one comes back">no reading</span>' : `${Number(z.current_temp).toFixed(1)}°C`}</td>
-      <td class="num">${z.target_temp === null || z.target_temp === undefined ? '—' : `${Number(z.target_temp).toFixed(1)}°C`}${z.target_editable ? ` <span style="color:var(--dim);cursor:pointer" title="Set target temperature" onclick="setZoneTarget(${Number(z.target_temp)})">✏️</span>` : ''}</td>
-      <td class="num">${Number((z.cop_breakdown || {}).week || z.cop).toFixed(2)}${(z.cop_breakdown || {}).week ? ' <span style="color:var(--dim);font-size:10px">week</span>' : ' <span style="color:var(--dim);font-size:10px">lifetime</span>'}</td>
+      <td><span class="gl-legend-dot" style="background:${z._color}"></span>${esc(z.name)}${z.heating_on ? ' (heating)' : ''}${z.learned_heat_loss_degrees != null ? ` <span style="color:var(--dim);cursor:help" title="Learned from ${z.thermal_learning_observations || 0} real cooling-period observation${z.thermal_learning_observations === 1 ? '' : 's'}:&#10;heat_loss_degrees ${Number(z.learned_heat_loss_degrees).toFixed(4)} (started ${Number(z.config_heat_loss_degrees).toFixed(4)})&#10;heat_loss_watts ${Number(z.learned_heat_loss_watts).toFixed(1)} (started ${Number(z.config_heat_loss_watts).toFixed(1)})&#10;Refines gradually, a single observation can't swing it. Needs 8+ observations spanning a real spread of conditions before both figures are fitted independently; below that, only heat_loss_degrees refines.">(learned)</span>` : ''} <span style="color:var(--dim);cursor:pointer" title="Rename zone" onclick="renameZoneFromEl(this)" data-real-name="${encodeURIComponent(z.real_name)}" data-display-name="${encodeURIComponent(z.name)}">Edit</span></td>
+      <td class="num">${z.current_temp === null || z.current_temp === undefined ? '<span style="color:var(--amber)" title="No usable reading from the room temperature entity, a controlled zone is held ON until one comes back">no reading</span>' : `${Number(z.current_temp).toFixed(1)}°C`}</td>
+      <td class="num">${z.target_temp === null || z.target_temp === undefined ? '-' : `${Number(z.target_temp).toFixed(1)}°C`}${z.target_editable ? ` <span style="color:var(--dim);cursor:pointer" title="Set target temperature" onclick="setZoneTarget(${Number(z.target_temp)})">Edit</span>` : ''}</td>
+      <td class="num">${Number((z.cop_breakdown || {}).week || z.cop).toFixed(2)}${(z.cop_breakdown || {}).week ? ' <span style="color:var(--dim);font-size:12px">week</span>' : ' <span style="color:var(--dim);font-size:12px">lifetime</span>'}</td>
       <td class="num">£${Number(z.predicted_cost_today).toFixed(2)}</td>
       <td class="num" style="color:var(--dim)">£${Number(z.predicted_cost_today_baseline).toFixed(2)} fixed</td>
-      ${anyShowers ? `<td class="num">${z.showers_available != null ? `<span title="${Number(z.usable_hot_water_litres).toFixed(0)}L usable at your configured shower temperature">${Number(z.showers_available).toFixed(1)} showers</span>` : '—'}</td>` : ''}
+      ${anyShowers ? `<td class="num">${z.showers_available != null ? `<span title="${Number(z.usable_hot_water_litres).toFixed(0)}L usable at your configured shower temperature">${Number(z.showers_available).toFixed(1)} showers</span>` : '-'}</td>` : ''}
       ${anyControlled ? `<td>${renderGridwarmControlCell(z.control)}</td>` : ''}
     </tr>`).join('');
   return `<div style="overflow-x:auto"><table class="gridlock-plan">
@@ -3670,7 +3752,7 @@ function renderHotWaterDraws(h) {
 
 function renderThermalZones(zones) {
   if (!zones || !zones.length) {
-    return '<div style="color:var(--dim)">No zones shown — tick "Show this zone" in the space heating settings below, or add a <code>gridwarm</code> block to apps.yaml for extra zones (a hot water tank, say — see DOCS.md).</div>';
+    return '<div style="color:var(--dim)">No zones shown, tick "Show this zone" in the space heating settings below, or add a <code>gridwarm</code> block to apps.yaml for extra zones (a hot water tank, say, see DOCS.md).</div>';
   }
   // Group by temperature range, not an explicit "kind" config -- a hot
   // water tank (40-65C) plotted on the same axis as rooms (15-25C) would
@@ -3689,8 +3771,8 @@ function renderThermalZones(zones) {
     ${rooms.length ? `<div style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Rooms</div>${renderThermalCombinedChart(rooms)}</div>` : ''}
     ${tanks.length ? `<div style="margin-top:14px"><div class="lbl" style="margin-bottom:6px">Hot water</div>${renderThermalCombinedChart(tanks)}</div>` : ''}
     <div style="color:var(--dim);font-size:12px;margin-top:10px">${zones.some(z => z.control)
-      ? 'Zones with a Control column are commanded by GridWarm while the mode above is ACTIVE (and not paused); every other zone is a recommended schedule only.'
-      : 'Recommended schedule only — not applied automatically. Never controls your heating.'}</div>`;
+      ? 'Zones with a Control column are commanded by GridWarm while the mode above is Active (and not paused); every other zone is a recommended schedule only.'
+      : 'Recommended schedule only, not applied automatically. Never controls your heating.'}</div>`;
 }
 function heatpumpStateColor(state) {
   const s = String(state).toLowerCase();
@@ -3712,7 +3794,7 @@ function renderHeatpumpSessionTimeline(name, segs, windowStart, windowEnd) {
     const segStart = parseTs(s.start);
     const segEnd = s.end ? parseTs(s.end) : now;
     const x0 = x(segStart), x1 = Math.max(x(segEnd), x0 + 1);
-    return `<rect x="${x0.toFixed(1)}" y="2" width="${(x1 - x0).toFixed(1)}" height="16" fill="${heatpumpStateColor(s.state)}" opacity="0.85"><title>${esc(String(s.state))}: ${esc(fmtDate(s.start))} — ${s.end ? esc(fmtDate(s.end)) : 'now'}</title></rect>`;
+    return `<rect x="${x0.toFixed(1)}" y="2" width="${(x1 - x0).toFixed(1)}" height="16" fill="${heatpumpStateColor(s.state)}" opacity="0.85"><title>${esc(String(s.state))}: ${esc(fmtDate(s.start))}, ${s.end ? esc(fmtDate(s.end)) : 'now'}</title></rect>`;
   }).join('');
   return `
     <div style="margin-bottom:12px">
@@ -3764,7 +3846,7 @@ function renderHeatpumpDiagnostics(diagRaw) {
           <div class="lbl">${esc(v.name)}</div>
           <div class="val" style="font-size:16px"><span class="gl-legend-dot" style="background:${heatpumpStateColor(v.state)}"></span>${esc(String(v.state))}${v.unit ? ' ' + esc(v.unit) : ''}</div>
         </div>`).join('')}</div>`
-    : '<div style="color:var(--dim)">No data yet — builds up after the first poll.</div>';
+    : '<div style="color:var(--dim)">No data yet, builds up after the first poll.</div>';
   // One shared time window across the temperature chart and every
   // activity timeline below it, so they read as a single aligned axis
   // ("temp dropped, then this turned on") rather than each independently
@@ -3789,13 +3871,13 @@ function renderHeatpumpDiagnostics(diagRaw) {
         <div class="gl-log-row is-warn">
           <span class="gl-log-dot" style="background:var(--amber)"></span>
           <span class="gl-log-ts num">${esc(fmtTs(e.ts))}</span>
-          <span><b style="color:var(--ink)">${esc(e.entity_id)}</b> — ${esc(e.domain)}.${esc(e.service)}${e.value !== null && e.value !== undefined ? ` (value: ${esc(String(e.value))})` : ''}</span>
+          <span><b style="color:var(--ink)">${esc(e.entity_id)}</b>, ${esc(e.domain)}.${esc(e.service)}${e.value !== null && e.value !== undefined ? ` (value: ${esc(String(e.value))})` : ''}</span>
         </div>`).join('')
-    : '<div style="color:var(--dim)">None detected — every watched entity has only ever reported its own state, never been externally commanded.</div>';
+    : '<div style="color:var(--dim)">None detected, every watched entity has only ever reported its own state, never been externally commanded.</div>';
   return `
     <div class="gl-wrap">
       <div class="gl-h">Heat pump activity ${toggle}</div>
-      <div class="gl-sub">Watching ${diag.watched_entities.length} entit${diag.watched_entities.length === 1 ? 'y' : 'ies'} — temperature vs what it was doing, live status, and any external command (a service call from something other than GridLock), so "why did my heat pump just do that" doesn't need a manually-exported log.</div>
+      <div class="gl-sub">Watching ${diag.watched_entities.length} entit${diag.watched_entities.length === 1 ? 'y' : 'ies'}, temperature vs what it was doing, live status, and any external command (a service call from something other than GridLock), so "why did my heat pump just do that" doesn't need a manually-exported log.</div>
       ${tempChart ? `<div class="lbl" style="margin:12px 0 6px">Temperature vs activity (last 24h)</div>${tempChart}` : ''}
       <div class="lbl" style="margin:16px 0 6px">${tempChart ? 'Activity' : "Today's activity (when it turned on/off)"}</div>
       ${sessionsHtml}
@@ -3805,7 +3887,7 @@ function renderHeatpumpDiagnostics(diagRaw) {
       ${eventsHtml}
     </div>`;
 }
-// Shared tick-label row for the flex `.gl-bars` charts — one column per
+// Shared tick-label row for the flex `.gl-bars` charts - one column per
 // bar so labels line up with renderLoadProfileChart/renderCarbonChart's
 // own `.gl-bar-col` grid exactly, but only every Nth column gets text so
 // 48 half-hour bars don't turn into 48 crowded, unreadable labels.
@@ -3818,7 +3900,7 @@ function barAxisLabels(count, everyN, labelFor) {
 }
 function renderLoadProfileChart(data) {
   if (!data || !data.length) {
-    return '<div style="color:var(--dim)">Still learning your usage pattern — builds up over the first few days and gets more accurate over time.</div>';
+    return '<div style="color:var(--dim)">Still learning your usage pattern, builds up over the first few days and gets more accurate over time.</div>';
   }
   const max = Math.max(...data.map(p => Number(p.y)), 0.01);
   const bars = data.map(p => {
@@ -3829,11 +3911,11 @@ function renderLoadProfileChart(data) {
   }).join('');
   // Every 4th half-hour slot -> a label every 2 hours (00:00, 02:00, ...).
   const axis = barAxisLabels(data.length, 4, i => data[i].x);
-  return `<div style="text-align:right;color:var(--dim);font-size:11px;margin-bottom:4px">tallest bar: ${max.toFixed(2)} kWh/slot</div><div class="gl-bars">${bars}</div>${axis}`;
+  return `<div style="text-align:right;color:var(--dim);font-size:12px;margin-bottom:4px">tallest bar: ${max.toFixed(2)} kWh/slot</div><div class="gl-bars">${bars}</div>${axis}`;
 }
 function renderDailyCostChart(data) {
   if (!data || !data.length) {
-    return '<div style="color:var(--dim)">No history yet — builds up a day at a time.</div>';
+    return '<div style="color:var(--dim)">No history yet, builds up a day at a time.</div>';
   }
   const W = 900, H = 160, mid = H / 2;
   const maxAbs = Math.max(...data.map(p => Math.abs(Number(p.cost))), 0.5);
@@ -3847,7 +3929,7 @@ function renderDailyCostChart(data) {
     const color = v >= 0 ? 'var(--amber)' : 'var(--green)';
     return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(0.5, bw - 2).toFixed(1)}" height="${h.toFixed(1)}" fill="${color}" opacity="0.75"><title>${esc(p.date)}: £${v.toFixed(2)}</title></rect>`;
   }).join('');
-  // A plain HTML row below the SVG, not <text> inside it — this SVG
+  // A plain HTML row below the SVG, not <text> inside it - this SVG
   // uses preserveAspectRatio="none" (deliberately non-uniform stretch
   // to fill the container), which would squash or stretch actual text
   // glyphs unevenly; flex columns underneath aren't affected by that at
@@ -3856,7 +3938,7 @@ function renderDailyCostChart(data) {
   // yet, rather than one per day (unreadable at 28+).
   const everyN = Math.max(1, Math.ceil(data.length / 7));
   const axis = barAxisLabels(data.length, everyN, i => fmtShortDate(data[i].date));
-  return `<div style="text-align:right;color:var(--dim);font-size:11px;margin-bottom:4px">tallest bar: £${maxAbs.toFixed(2)} · midline: £0</div>
+  return `<div style="text-align:right;color:var(--dim);font-size:12px;margin-bottom:4px">tallest bar: £${maxAbs.toFixed(2)} · midline: £0</div>
     <svg viewBox="0 0 ${W} ${H}" class="gl-combo-svg" preserveAspectRatio="none" style="height:170px">
       <line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="var(--line)" stroke-width="1" />
       ${bars}
@@ -3870,11 +3952,11 @@ function renderDailyCostChart(data) {
 // Same signed-bar-from-midline shape as renderDailyCostChart just above,
 // but plotting the GAP between GridLock's own live-tracked estimate and
 // the real bill entity (BottlecapDave's Octopus integration) rather than
-// a cost/credit day — near-zero bars mean the estimate agrees with the
+// a cost/credit day - near-zero bars mean the estimate agrees with the
 // bill, consistently large bars in one direction mean it doesn't.
 function renderBillReconciliationChart(data) {
   if (!data || !data.length) {
-    return '<div style="color:var(--dim)">No history yet — builds up a day at a time.</div>';
+    return '<div style="color:var(--dim)">No history yet, builds up a day at a time.</div>';
   }
   const W = 900, H = 160, mid = H / 2;
   const diffs = data.map(p => Number(p.estimate_total) - Number(p.bill_total));
@@ -3891,7 +3973,7 @@ function renderBillReconciliationChart(data) {
   }).join('');
   const everyN = Math.max(1, Math.ceil(data.length / 7));
   const axis = barAxisLabels(data.length, everyN, i => fmtShortDate(data[i].date));
-  return `<div style="text-align:right;color:var(--dim);font-size:11px;margin-bottom:4px">tallest bar: £${maxAbs.toFixed(2)} gap · midline: agrees exactly</div>
+  return `<div style="text-align:right;color:var(--dim);font-size:12px;margin-bottom:4px">tallest bar: £${maxAbs.toFixed(2)} gap · midline: agrees exactly</div>
     <svg viewBox="0 0 ${W} ${H}" class="gl-combo-svg" preserveAspectRatio="none" style="height:170px">
       <line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="var(--line)" stroke-width="1" />
       ${bars}
@@ -3903,7 +3985,7 @@ function renderBillReconciliationChart(data) {
     </div>`;
 }
 // Reuses the .gl-circuits/.gl-circuit-row bar-list styling (renderCircuits)
-// for the most recent day's cost breakdown — by tagged circuit when any
+// for the most recent day's cost breakdown - by tagged circuit when any
 // existed that day, else the plain off-peak/on-peak split every day has.
 function renderBillAudit(b) {
   const audit = b.audit || [];
@@ -3948,15 +4030,15 @@ function renderSupplierBill(b) {
     + (f.expected_credits || []).map(c =>
     `<tr><td style="color:var(--dim)">Expected</td><td>${esc(c.title)}</td><td style="color:var(--dim)">Not posted yet; counted in the net</td><td style="text-align:right">${gbp(c.amount)}</td></tr>`).join('');
   const periods = (b.periods || []).map(p => `<tr>
-      <td>${esc(fmtShortDate(p.from))} to ${esc(fmtShortDate(p.to))}<div style="color:var(--dim);font-size:11px">${p.days} days</div></td>
+      <td>${esc(fmtShortDate(p.from))} to ${esc(fmtShortDate(p.to))}<div style="color:var(--dim);font-size:12px">${p.days} days</div></td>
       <td style="text-align:right">${gbp(p.amount)}</td>
-      <td style="text-align:right">${gbp(p.meter_cost)}${p.meter_cost === null && p.meter_days ? `<div style="color:var(--dim);font-size:11px">${p.meter_days} of ${p.days} days</div>` : ''}${p.meter_note ? `<div style="color:var(--dim);font-size:11px;max-width:260px;margin-left:auto;white-space:normal">${esc(p.meter_note)}</div>` : ''}</td>
+      <td style="text-align:right">${gbp(p.meter_cost)}${p.meter_cost === null && p.meter_days ? `<div style="color:var(--dim);font-size:12px">${p.meter_days} of ${p.days} days</div>` : ''}${p.meter_note ? `<div style="color:var(--dim);font-size:12px;max-width:260px;margin-left:auto;white-space:normal">${esc(p.meter_note)}</div>` : ''}</td>
       ${p.gridlock_old_count
         ? `<td colspan="2" style="text-align:right;color:var(--dim);font-size:12px">Old count, not compared</td>`
         : `<td style="text-align:right">${gbp(p.gridlock_estimate)}</td>
       <td style="text-align:right;color:${diffColor(p.gridlock_diff)}">${signed(p.gridlock_diff)}${pct(p.gridlock_diff_pct)}</td>`}
       <td style="text-align:right">${kwh(p.grid_meter_kwh)}</td>
-      <td style="text-align:right">${p.gridlock_old_count ? '<span style="color:var(--dim)">-</span>' : `${kwh(p.gridlock_kwh)}${p.kwh_diff_pct !== undefined ? `<div style="color:${diffColor(p.kwh_diff_pct)};font-size:11px">${p.kwh_diff_pct > 0 ? '+' : ''}${Number(p.kwh_diff_pct).toFixed(0)}%</div>` : ''}`}</td>
+      <td style="text-align:right">${p.gridlock_old_count ? '<span style="color:var(--dim)">-</span>' : `${kwh(p.gridlock_kwh)}${p.kwh_diff_pct !== undefined ? `<div style="color:${diffColor(p.kwh_diff_pct)};font-size:12px">${p.kwh_diff_pct > 0 ? '+' : ''}${Number(p.kwh_diff_pct).toFixed(0)}%</div>` : ''}`}</td>
       <td style="text-align:right">${gbp((p.credits || []).reduce((a, c) => a + (Number(c.amount) || 0), 0) || null)}</td>
       <td><a href="bill-report?to=${encodeURIComponent(p.to)}" target="_blank" style="color:var(--cyan)">Report</a></td>
     </tr>`).join('');
@@ -3984,7 +4066,7 @@ function renderSupplierBill(b) {
 }
 function renderBillBreakdown(breakdown) {
   if (!breakdown) {
-    return '<div style="color:var(--dim)">No history yet — builds up a day at a time.</div>';
+    return '<div style="color:var(--dim)">No history yet, builds up a day at a time.</div>';
   }
   const costPrefix = breakdown.cost_is_estimated ? '~£' : '£';
   let rows;
@@ -4011,7 +4093,7 @@ function renderBillBreakdown(breakdown) {
       <div class="gl-circuit-val" style="color:var(--dim)">${(kwh / total * 100).toFixed(0)}%</div>
     </div>`).join('');
   }
-  return `<div class="gl-sub" style="margin-bottom:6px">${esc(fmtShortDate(breakdown.date))}${breakdown.by_circuit ? ` — by tagged circuit (cost is ${costPrefix.startsWith('~') ? 'a blended-rate estimate, no per-circuit time-of-use data exists' : 'exact'})` : ' — no circuits tagged yet, off-peak/on-peak split shown instead'}</div>
+  return `<div class="gl-sub" style="margin-bottom:6px">${esc(fmtShortDate(breakdown.date))}${breakdown.by_circuit ? `, by tagged circuit (cost is ${costPrefix.startsWith('~') ? 'a blended-rate estimate, no per-circuit time-of-use data exists' : 'exact'})` : ', no circuits tagged yet, off-peak/on-peak split shown instead'}</div>
     <div class="gl-circuits">
       <div class="gl-breakdown-row gl-circuit-head"><div>${breakdown.by_circuit ? 'Circuit' : 'Period'}</div><div></div><div style="text-align:right">Cost</div><div style="text-align:right">kWh</div><div style="text-align:right">Share</div></div>
       ${rows}
@@ -4030,17 +4112,17 @@ function renderCarbonChart(data) {
   const bars = data.map(p => {
     const h = Math.max(2, Math.round((Number(p.y) / max) * 100));
     return `<div class="gl-bar-col" title="${esc(fmtDate(p.x))}: ${p.y} gCO2/kWh (${esc(p.index || '')})">
-      <div class="gl-bar-fill" style="height:${h}%;background:linear-gradient(180deg,${carbonColor(p.index)},transparent)"></div>
+      <div class="gl-bar-fill" style="height:${h}%;background:${carbonColor(p.index)}"></div>
     </div>`;
   }).join('');
   // Every 4th half-hour slot -> a label every 2 hours, same spacing as
   // the load-profile chart's own axis.
   const axis = barAxisLabels(data.length, 4, i => fmtTime(data[i].x));
-  return `<div style="text-align:right;color:var(--dim);font-size:11px;margin-bottom:4px">tallest bar: ${max} gCO2/kWh</div><div class="gl-bars">${bars}</div>${axis}`;
+  return `<div style="text-align:right;color:var(--dim);font-size:12px;margin-bottom:4px">tallest bar: ${max} gCO2/kWh</div><div class="gl-bars">${bars}</div>${axis}`;
 }
 function renderCircuits(circuits) {
   if (!circuits || !circuits.length) {
-    return '<div style="color:var(--dim)">No circuits tagged yet — apply the "GridLock Power" label (Settings → Areas, labels &amp; zones → Labels) to any power sensor you want tracked here. Renaming one is just that entity’s own name (Settings → Devices &amp; services → Entities).</div>';
+    return '<div style="color:var(--dim)">No circuits tagged yet, apply the "GridLock Power" label (Settings → Areas, labels &amp; zones → Labels) to any power sensor you want tracked here. Renaming one is just that entity’s own name (Settings → Devices &amp; services → Entities).</div>';
   }
   const maxW = Math.max(...circuits.map(c => Number(c.power_w) || 0), 1);
   const rows = circuits.map(c => {
@@ -4050,8 +4132,8 @@ function renderCircuits(circuits) {
     return `<div class="gl-circuit-row" title="${esc(c.entity_id)}">
       <div class="gl-circuit-name">${esc(c.name || c.entity_id)}</div>
       <div class="gl-circuit-bar-track"><div class="gl-circuit-bar-fill" style="width:${pct}%"></div></div>
-      <div class="gl-circuit-val">${w === null ? '—' : `${w.toFixed(0)} W`}</div>
-      <div class="gl-circuit-val" style="color:var(--dim)">${kwh === null ? '—' : `${kwh.toFixed(2)} kWh`}</div>
+      <div class="gl-circuit-val">${w === null ? '-' : `${w.toFixed(0)} W`}</div>
+      <div class="gl-circuit-val" style="color:var(--dim)">${kwh === null ? '-' : `${kwh.toFixed(2)} kWh`}</div>
     </div>`;
   }).join('');
   return `<div class="gl-circuits">
@@ -4060,7 +4142,7 @@ function renderCircuits(circuits) {
   </div>`;
 }
 // One small chart per circuit rather than a single combined/stacked
-// chart — the existing .gl-bars charts (renderLoadProfileChart etc.)
+// chart - the existing .gl-bars charts (renderLoadProfileChart etc.)
 // are all single-series, and circuit names are arbitrary/unbounded in
 // number, so a shared multi-series chart would need a legend and a
 // colour-per-series scheme that don't exist yet. Small multiples reuse
@@ -4068,7 +4150,7 @@ function renderCircuits(circuits) {
 function renderCircuitDailyChart(history, entityId, everyN) {
   const series = (history || []).map(h => ({ date: h.date, kwh: Number((h.values || {})[entityId]) || 0 }));
   if (!series.length) {
-    return '<div style="color:var(--dim);font-size:12px">No history yet — builds up a day at a time.</div>';
+    return '<div style="color:var(--dim);font-size:12px">No history yet, builds up a day at a time.</div>';
   }
   const max = Math.max(...series.map(p => p.kwh), 0.01);
   const bars = series.map(p => {
@@ -4078,14 +4160,14 @@ function renderCircuitDailyChart(history, entityId, everyN) {
     </div>`;
   }).join('');
   const axis = barAxisLabels(series.length, everyN, i => fmtShortDate(series[i].date));
-  return `<div style="text-align:right;color:var(--dim);font-size:10px;margin-bottom:2px">tallest bar: ${max.toFixed(2)} kWh/day</div><div class="gl-bars" style="height:70px">${bars}</div>${axis}`;
+  return `<div style="text-align:right;color:var(--dim);font-size:12px;margin-bottom:2px">tallest bar: ${max.toFixed(2)} kWh/day</div><div class="gl-bars" style="height:70px">${bars}</div>${axis}`;
 }
 function renderCircuitHistoryCharts(circuits, history) {
   if (!circuits || !circuits.length) {
     return '<div style="color:var(--dim)">No circuits tagged yet.</div>';
   }
   if (!history || !history.length) {
-    return '<div style="color:var(--dim)">No history yet — builds up a day at a time.</div>';
+    return '<div style="color:var(--dim)">No history yet, builds up a day at a time.</div>';
   }
   // ~7 date labels regardless of how many days of history exist yet,
   // same reasoning as renderDailyCostChart's own axis (28+ daily labels
@@ -4109,13 +4191,13 @@ function renderProfileComparison(totals, activeMode) {
   const labels = { eco: 'Eco', balanced: 'Balanced', max_profit: 'Max profit' };
   const vals = names.map(n => totals[n]).filter(v => v !== undefined && v !== null);
   if (!vals.length) {
-    return '<div style="color:var(--dim)">Building up history — one comparison point gets added each day, check back after a few days.</div>';
+    return '<div style="color:var(--dim)">Building up history, one comparison point gets added each day, check back after a few days.</div>';
   }
   const tiles = names.map(n => {
     const v = totals[n];
     const isActive = n === activeMode;
     if (v === undefined || v === null) {
-      return `<div class="gl-tile"${isActive ? ' style="outline:1px solid var(--cyan)"' : ''}><div class="lbl">${labels[n]}${isActive ? ' (current)' : ''}</div><div class="val" style="color:var(--dim);font-size:14px">—</div></div>`;
+      return `<div class="gl-tile"${isActive ? ' style="outline:1px solid var(--cyan)"' : ''}><div class="lbl">${labels[n]}${isActive ? ' (current)' : ''}</div><div class="val" style="color:var(--dim);font-size:14px">-</div></div>`;
     }
     return `<div class="gl-tile"${isActive ? ' style="outline:1px solid var(--cyan)"' : ''}>
       <div class="lbl">${labels[n]}${isActive ? ' (current)' : ''}</div>
@@ -4135,7 +4217,7 @@ function renderEdfPerks(p) {
   const now = Date.now();
   const ms = iso => new Date(iso).getTime();
   // free_windows is the integration's rolling history as well as what's
-  // still to come — only the latter belongs in this list.
+  // still to come - only the latter belongs in this list.
   const windows = (p.free_windows || []).filter(w => ms(w.end) > now)
     .map(w => ({ ...w, label: w.source === 'sunday_saver' ? 'Sunday Saver' : w.source === 'flextras_hours' ? 'Flextras hours' : 'Power Perks' }));
   if (p.sunday_saver_enrolled && p.sunday_saver_start && p.sunday_saver_end
@@ -4145,24 +4227,24 @@ function renderEdfPerks(p) {
   windows.sort((a, b) => ms(a.start) - ms(b.start));
   const plannedSlots = (p.planned_free_slots || []).map(ms);
   const horizonEnd = p.plan_horizon_end ? ms(p.plan_horizon_end) : null;
-  // Whether the plan is actually pricing this window as free yet — an
+  // Whether the plan is actually pricing this window as free yet - an
   // announced window isn't the same thing as a planned-around one.
   const planStatus = w => {
     if (plannedSlots.some(s => s >= ms(w.start) && s < ms(w.end))) {
       return '<span style="color:var(--green)">in plan</span>';
     }
     if (horizonEnd !== null && ms(w.start) >= horizonEnd) {
-      return '<span style="color:var(--dim)">beyond the plan horizon — joins it nearer the time</span>';
+      return '<span style="color:var(--dim)">beyond the plan horizon, joins it nearer the time</span>';
     }
     return '<span style="color:var(--amber)">not in plan</span>';
   };
   const rows = windows.length
     ? windows.map(w => `
       <div class="gl-sess-row">
-        <span>${esc(fmtDate(w.start))} – ${esc(fmtTime(w.end))}</span>
+        <span>${esc(fmtDate(w.start))} - ${esc(fmtTime(w.end))}</span>
         <span class="code"><span style="color:var(--green);font-weight:700">free electricity</span> <span style="color:var(--dim)">(${esc(w.label)})</span> · ${planStatus(w)}</span>
       </div>`).join('')
-    : '<div style="color:var(--dim)">No upcoming free-electricity windows announced — nothing for the plan to use yet.</div>';
+    : '<div style="color:var(--dim)">No upcoming free-electricity windows announced, nothing for the plan to use yet.</div>';
   const note = p.power_perks_registered ? ''
     : '<div class="gl-sub">Windows are only planned around once Power Perks registration is confirmed.</div>';
   return `${tiles}${renderFlextrasBooking(p)}<div style="margin-top:10px">${rows}</div>${note}`;
@@ -4176,7 +4258,7 @@ function renderFlextrasBooking(p) {
   const preview = (p.free_hours_preview || []).map(x => `${esc(when(x.hour))}${x.saving_p != null ? ` <span style="color:var(--dim)">(about ${Math.round(x.saving_p)}p)</span>` : ''}`);
   const opts = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`)
     .map(t => `<option value="${t}"${t === cfg.start ? ' selected' : ''}>${t}</option>`).join('');
-  const inp = 'background:#0b1220;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:4px 6px;font-family:inherit';
+  const inp = 'background:#141311;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:4px 6px;font-family:inherit';
   const how = best ? 'in the hours they save most (your usual use then, heat pump included, times the rate)' : `at ${esc(cfg.start)}, one a day`;
   let status;
   if (!cfg.auto_book) status = 'Auto-booking is off: book free hours in the EDF app.';
@@ -4204,25 +4286,25 @@ async function saveFlextras() {
 function renderSavingSessions(joined, available) {
   const parts = [];
   if (available && available.length) {
-    parts.push(`<div style="color:var(--green);font-size:12px;margin-bottom:8px">⚡ ${available.length} session(s) available to join — GridLock auto-joins these.</div>`);
+    parts.push(`<div style="color:var(--green);font-size:12px;margin-bottom:8px">${available.length} session(s) available to join, GridLock auto-joins these.</div>`);
   }
   if (!joined || !joined.length) {
     parts.push('<div style="color:var(--dim)">No upcoming saving sessions.</div>');
   } else {
     // rewarded_octopoints is null until Octopus has settled the session
-    // (usually the day or two after it ends) — sum only what's actually
+    // (usually the day or two after it ends) - sum only what's actually
     // been awarded so far, across every joined session, not just the
     // ones shown below.
     const settled = joined.filter(s => s.rewarded_octopoints !== null && s.rewarded_octopoints !== undefined);
     const totalPoints = settled.reduce((sum, s) => sum + Number(s.rewarded_octopoints), 0);
-    parts.push(`<div style="color:var(--amber);font-weight:700;font-size:14px;margin-bottom:10px">🏆 ${totalPoints.toLocaleString()} Octopoints earned across ${settled.length} session(s)</div>`);
+    parts.push(`<div style="color:var(--amber);font-weight:700;font-size:14px;margin-bottom:10px">${totalPoints.toLocaleString()} Octopoints earned across ${settled.length} session(s)</div>`);
     const rows = joined.slice(-8).reverse().map(s => {
       const pts = (s.rewarded_octopoints === null || s.rewarded_octopoints === undefined)
         ? '<span style="color:var(--dim)">pending</span>'
         : `<span style="color:var(--amber);font-weight:700">${Number(s.rewarded_octopoints).toLocaleString()} pts</span>`;
       return `
       <div class="gl-sess-row">
-        <span>${esc(fmtDate(s.start))} – ${esc(fmtTime(s.end))}</span>
+        <span>${esc(fmtDate(s.start))} - ${esc(fmtTime(s.end))}</span>
         <span class="code">${pts} <span style="color:var(--dim)">(${s.octopoints_per_kwh || 0} pts/kWh)</span></span>
       </div>`;
     }).join('');
@@ -4237,7 +4319,7 @@ async function refresh() {
     const t = setTimeout(() => ctrl.abort(), 15000);
     const resp = await fetch('api/status', { signal: ctrl.signal });
     clearTimeout(t);
-    d = await resp.json();
+    d = tidyText(await resp.json());
     latestPlanTable = d.plan_table || { columns: [], rows: [] };
     latestStatus = d;
     if (pendingTarget !== null && !zoneTargetBusy) {
@@ -4250,14 +4332,13 @@ async function refresh() {
     }
   } catch (e) {
     document.getElementById('app').innerHTML =
-      `<div class="gl">Could not reach GridLock (${esc(e.message || e)}) — check the add-on log, or it may still be starting up.</div>`;
+      `<div class="gl">Could not reach GridLock (${esc(e.message || e)}), check the add-on log, or it may still be starting up.</div>`;
     return;
   }
   renderHeaderRight(d);
   document.getElementById('app').innerHTML = `
     <div class="tab-page" data-tab="overview">
       <div class="gl">
-        <div class="gl-eyebrow">⚡ GridLock Engine</div>
         <div class="gl-top">
           <span class="gl-state"><span class="gl-dot" style="background:${dotColor(d.state)}"></span>${d.state}</span>
           <span class="gl-reason">${d.reason}</span>
@@ -4268,7 +4349,7 @@ async function refresh() {
           <div class="gl-tile"><div class="lbl">Export</div><div class="val num" style="color:var(--cyan)">${d.export_p.toFixed(1)}p</div>${sparkline(planCol(d.plan_table, 'export_p').slice(0, 24), 'var(--cyan)')}</div>
           <div class="gl-tile" title="${d.net_today_calc_import === null || d.net_today_calc_import === undefined ? '' : `GridLock's own estimate (calculated, not billing data): import £${Number(d.net_today_calc_import).toFixed(2)} · export £${Number(d.net_today_calc_export).toFixed(2)}`}"><div class="lbl">Today net</div><div class="val num" style="color:${Number(d.net_today) <= 0 ? 'var(--green)' : 'var(--amber)'}">£${d.net_today}</div>${sparkline((d.daily_cost_history || []).slice(-14).map(p => p.cost), 'var(--amber)')}</div>
           <div class="gl-tile" title="${d.savings_today === null || d.savings_today === undefined ? '' : `Today: £${Number(d.savings_today).toFixed(2)} · Month: £${Number(d.savings_month).toFixed(2)}`}"><div class="lbl">Saved (7d)</div>${d.savings_week === null || d.savings_week === undefined
-            ? '<div class="val" style="color:var(--dim);font-size:14px">learning…</div>'
+            ? '<div class="val" style="color:var(--dim);font-size:14px">learning...</div>'
             : `<div class="val num" style="color:${Number(d.savings_week) >= 0 ? 'var(--green)' : 'var(--amber)'}">£${Number(d.savings_week).toFixed(2)}</div>`}${sparkline((d.daily_savings_history || []).slice(-14).map(p => p.saved), 'var(--green)')}</div>
           <div class="gl-tile"><div class="lbl">Plan cost 24h</div><div class="val num" style="color:${Number(d.plan_cost_24h) <= 0 ? 'var(--green)' : 'var(--amber)'}">£${Number(d.plan_cost_24h).toFixed(2)}</div>${sparkline(planCol(d.plan_table, 'total_gbp'), 'var(--cyan)')}</div>
           <div class="gl-tile"><div class="lbl">Best tariff</div><div class="val" style="font-size:16px">${d.best_tariff}</div></div>
@@ -4283,7 +4364,7 @@ async function refresh() {
           </div>
         </div>
       </div>
-      ${isBypass(d.state) ? `<div class="gl-bypass-banner">⚠️ BYPASS ACTIVE — ${esc(d.reason)}</div>` : ''}
+      ${isBypass(d.state) ? `<div class="gl-bypass-banner">Bypass on: ${esc(d.reason)}</div>` : ''}
       ${renderLoadManagement(d.load_mgmt)}
       ${renderEvHistory(d.evs)}
       <div class="gl-wrap">
@@ -4293,14 +4374,14 @@ async function refresh() {
         </div>
         ${d.plan_summary ? `<div class="gl-sub">${esc(d.plan_summary)}</div>` : ''}
         <div class="gl-scroll gl-scroll-mini">${renderPlanTable(d.plan_table, { limit: 8, cheapP: d.cheap_rate_p })}</div>
-        <button class="gl-more-btn" onclick="selectTab('plan')">Full 48h plan →</button>
+        <button class="gl-more-btn" onclick="selectTab('plan')">Full 48 h plan</button>
       </div>
     </div>
     <div class="tab-page" data-tab="plan">
       <div class="gl-wrap">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-          <div class="gl-h" style="margin:0">30-minute action tape — full 48h plan</div>
-          <button class="gl-more-btn" style="width:auto;padding:8px 16px;margin:0" onclick="downloadPlanCsv()" ${(d.plan_table && d.plan_table.rows || []).length ? '' : 'disabled'}>⬇ Download CSV</button>
+          <div class="gl-h" style="margin:0">30-minute action tape, full 48h plan</div>
+          <button class="gl-more-btn" style="width:auto;padding:8px 16px;margin:0" onclick="downloadPlanCsv()" ${(d.plan_table && d.plan_table.rows || []).length ? '' : 'disabled'}>Download CSV</button>
         </div>
         ${d.plan_summary ? `<div class="gl-sub">${esc(d.plan_summary)}</div>` : ''}
         ${actionLegendHtml()}
@@ -4310,7 +4391,7 @@ async function refresh() {
     <div class="tab-page" data-tab="forecast">
       <div class="gl-wrap">
         <div class="gl-h">Energy forecast</div>
-        <div class="gl-sub">The full plan horizon, half-hour by half-hour, all three views built from the exact same per-slot data (so they're always in step) — hover any of them to see a slot's full detail.</div>
+        <div class="gl-sub">The full plan horizon, half-hour by half-hour, all three views built from the exact same per-slot data (so they're always in step), hover any of them to see a slot's full detail.</div>
         <div class="gl-grid" style="margin-bottom:4px">
           <div class="gl-tile"><div class="lbl">Solar today</div><div class="val num" style="color:var(--amber)">${Number(d.solar_today_kwh).toFixed(1)} kWh</div></div>
           <div class="gl-tile"><div class="lbl">Solar tomorrow</div><div class="val num" style="color:var(--amber)">${Number(d.solar_tomorrow_kwh).toFixed(1)} kWh</div></div>
@@ -4319,16 +4400,16 @@ async function refresh() {
       </div>
       <div class="gl-wrap">
         <div class="gl-h">Battery health</div>
-        <div class="gl-sub">Temperature: solar/battery efficiency drop off in high heat (not modelled in the forecast above — no reliable curve to calculate that from), but above 60°C GridLock does start reducing the commanded charge/discharge rate itself, tapering to 25% by 75°C.</div>
+        <div class="gl-sub">Temperature: solar/battery efficiency drop off in high heat (not modelled in the forecast above, no reliable curve to calculate that from), but above 60°C GridLock does start reducing the commanded charge/discharge rate itself, tapering to 25% by 75°C.</div>
         <div class="gl-grid">
           ${renderTempTile('Inverter', d.inverter_temp, 60, 75)}
           ${renderTempTile('Battery cells', d.battery_temp, 40, 55)}
           ${renderSohTile(d.battery_soh)}
         </div>
         ${d.thermal_derate !== null && d.thermal_derate !== undefined && Number(d.thermal_derate) < 1
-          ? `<div class="gl-sub" style="margin-top:12px;color:var(--amber)">🌡️ Thermal derate active — charge/discharge commands reduced to <b>${(Number(d.thermal_derate) * 100).toFixed(0)}%</b> of configured rate while the inverter's this warm.</div>`
+          ? `<div class="gl-sub" style="margin-top:12px;color:var(--amber)">Thermal derate active, charge/discharge commands reduced to <b>${(Number(d.thermal_derate) * 100).toFixed(0)}%</b> of configured rate while the inverter's this warm.</div>`
           : ''}
-        <div class="gl-sub" style="margin-top:12px">Cycling protection: <b style="color:var(--ink)">${esc(d.battery_risk_profile)}</b>${d.battery_degradation_cost === null || d.battery_degradation_cost === undefined ? '' : ` — needs at least ${(Number(d.battery_degradation_cost) * 100).toFixed(1)}p/kWh spread to self-consume from the battery`}${d.export_degradation_cost === null || d.export_degradation_cost === undefined ? '' : `, ${(Number(d.export_degradation_cost) * 100).toFixed(1)}p/kWh to export it`}. Set <code>battery_risk_profile</code> (eco / balanced / max_profit) in apps.yaml.</div>
+        <div class="gl-sub" style="margin-top:12px">Cycling protection: <b style="color:var(--ink)">${esc(d.battery_risk_profile)}</b>${d.battery_degradation_cost === null || d.battery_degradation_cost === undefined ? '' : `, needs at least ${(Number(d.battery_degradation_cost) * 100).toFixed(1)}p/kWh spread to self-consume from the battery`}${d.export_degradation_cost === null || d.export_degradation_cost === undefined ? '' : `, ${(Number(d.export_degradation_cost) * 100).toFixed(1)}p/kWh to export it`}. Set <code>battery_risk_profile</code> (eco / balanced / max_profit) in apps.yaml.</div>
       </div>
       <div class="gl-wrap">
         <div class="gl-h">Risk profile comparison</div>
@@ -4337,16 +4418,16 @@ async function refresh() {
       </div>
       <div class="gl-wrap">
         <div class="gl-h">Carbon intensity</div>
-        <div class="gl-sub">GB grid carbon intensity, next 24h (National Grid ESO) — informational only, not factored into the cost plan (no solid basis to convert gCO2/kWh into a £ trade-off).</div>
+        <div class="gl-sub">GB grid carbon intensity, next 24h (National Grid ESO), informational only, not factored into the cost plan (no solid basis to convert gCO2/kWh into a £ trade-off).</div>
         <div class="gl-grid" style="margin-bottom:4px">
-          <div class="gl-tile"><div class="lbl">Right now</div><div class="val num" style="color:${carbonColor(d.carbon_index)}">${d.carbon_now === null || d.carbon_now === undefined ? '—' : Math.round(d.carbon_now)}${d.carbon_now === null || d.carbon_now === undefined ? '' : ' gCO2/kWh'}</div></div>
-          <div class="gl-tile"><div class="lbl">Band</div><div class="val" style="font-size:16px;color:${carbonColor(d.carbon_index)}">${esc(d.carbon_index || '—')}</div></div>
+          <div class="gl-tile"><div class="lbl">Right now</div><div class="val num" style="color:${carbonColor(d.carbon_index)}">${d.carbon_now === null || d.carbon_now === undefined ? '-' : Math.round(d.carbon_now)}${d.carbon_now === null || d.carbon_now === undefined ? '' : ' gCO2/kWh'}</div></div>
+          <div class="gl-tile"><div class="lbl">Band</div><div class="val" style="font-size:16px;color:${carbonColor(d.carbon_index)}">${esc(d.carbon_index || '-')}</div></div>
         </div>
         ${renderCarbonChart(d.carbon_forecast_data)}
       </div>
       <div class="gl-wrap">
         <div class="gl-h">Learned house usage</div>
-        <div class="gl-sub">Your typical household draw by time of day, learned from live readings — used to plan ahead instead of assuming a flat average.</div>
+        <div class="gl-sub">Your typical household draw by time of day, learned from live readings, used to plan ahead instead of assuming a flat average.</div>
         ${renderLoadProfileChart(d.learned_load_profile)}
       </div>
       <div class="gl-wrap">
@@ -4370,7 +4451,7 @@ async function refresh() {
           <div class="gl-tile"><div class="lbl">Local faults</div><div class="val num" style="color:${Number(d.ssen_count) > 0 ? 'var(--red)' : 'var(--green)'}">${d.ssen_count}</div></div>
           <div class="gl-tile"><div class="lbl">Planned outages</div><div class="val num" style="color:${Number(d.ssen_planned) > 0 ? 'var(--amber)' : 'var(--green)'}">${d.ssen_planned}</div></div>
           <div class="gl-tile"><div class="lbl">Severe weather</div><div class="val" style="font-size:16px;color:${d.ssen_severe ? 'var(--red)' : 'var(--green)'}">${d.ssen_severe ? 'Flagged' : 'Clear'}</div></div>
-        </div>` : `<div style="color:var(--dim)">No postcode set — SSEN polling is off until you add one. Set <code>ssen_postcode</code> in apps.yaml, or "SSEN Postcode Override" in the add-on's Configuration tab (e.g. "SW1A 1").</div>`}
+        </div>` : `<div style="color:var(--dim)">No postcode set, SSEN polling is off until you add one. Set <code>ssen_postcode</code> in apps.yaml, or "SSEN Postcode Override" in the add-on's Configuration tab (e.g. "SW1A 1").</div>`}
       </div>
       ${d.edf_perks ? `<div class="gl-wrap">
         <div class="gl-h">EDF perks</div>
@@ -4398,17 +4479,17 @@ async function refresh() {
     <div class="tab-page" data-tab="billing">
       <div class="gl-wrap">
         <div class="gl-h">Daily cost history</div>
-        <div class="gl-sub">Real grid spend per day (last 28) — green bars are days you netted a credit, amber are days you paid, companion to the Saved (7d) tile on Overview.</div>
+        <div class="gl-sub">Real grid spend per day (last 28), green bars are days you netted a credit, amber are days you paid, companion to the Saved (7d) tile on Overview.</div>
         ${renderDailyCostChart(d.daily_cost_history)}
-        ${d.plan_accuracy ? `<div class="gl-sub" style="margin-top:10px">Plan accuracy (${esc(d.plan_accuracy.date)}): predicted <b style="color:var(--ink)">£${Number(d.plan_accuracy.forecast).toFixed(2)}</b>, actual <b style="color:var(--ink)">£${Number(d.plan_accuracy.actual).toFixed(2)}</b> — the plan's own morning forecast against what actually happened, no invented score.</div>` : ''}
+        ${d.plan_accuracy ? `<div class="gl-sub" style="margin-top:10px">Plan accuracy (${esc(d.plan_accuracy.date)}): predicted <b style="color:var(--ink)">£${Number(d.plan_accuracy.forecast).toFixed(2)}</b>, actual <b style="color:var(--ink)">£${Number(d.plan_accuracy.actual).toFixed(2)}</b>, the plan's own morning forecast against what actually happened, no invented score.</div>` : ''}
       </div>
       ${renderSupplierBill(d.supplier_bill)}
       <div class="gl-wrap">
         <div class="gl-h">Bill reconciliation</div>
         <div class="gl-sub">GridLock's own estimate (the grid meter's kWh × the rate in force at the time) against your supplier's own figures for the same day: its running cost today on Octopus, or the smart meter's half-hours at its own rates the day after on EDF. Near-zero bars mean the two agree.</div>
         ${d.bill_month_to_date ? `<div class="gl-grid" style="margin-bottom:12px">
-          <div class="gl-tile"><div class="lbl">This month — bill</div><div class="val num">£${Number(d.bill_month_to_date.bill_total).toFixed(2)}</div></div>
-          <div class="gl-tile"><div class="lbl">This month — estimate</div><div class="val num">£${Number(d.bill_month_to_date.estimate_total).toFixed(2)}</div></div>
+          <div class="gl-tile"><div class="lbl">This month, bill</div><div class="val num">£${Number(d.bill_month_to_date.bill_total).toFixed(2)}</div></div>
+          <div class="gl-tile"><div class="lbl">This month, estimate</div><div class="val num">£${Number(d.bill_month_to_date.estimate_total).toFixed(2)}</div></div>
         </div>` : ''}
         ${renderBillReconciliationChart(d.bill_reconciliation_history)}
         <div style="margin-top:14px">${renderBillBreakdown(d.bill_breakdown)}</div>
@@ -4417,11 +4498,11 @@ async function refresh() {
     <div class="tab-page" data-tab="circuits">
       <div class="gl-wrap">
         <div class="gl-h">Power circuits</div>
-        <div class="gl-sub">Live draw for the EV charger plus anything tagged with the "GridLock Power" label in Home Assistant — each one is also subtracted from the whole-house learning above and forecast in its own right, so a labelled circuit's own pattern doesn't get smeared into the general baseline. This tab only shows up once at least one circuit is detected.</div>
+        <div class="gl-sub">Live draw for the EV charger plus anything tagged with the "GridLock Power" label in Home Assistant, each one is also subtracted from the whole-house learning above and forecast in its own right, so a labelled circuit's own pattern doesn't get smeared into the general baseline. This tab only shows up once at least one circuit is detected.</div>
         ${renderCircuits(d.circuits)}
       </div>
       <div class="gl-wrap">
-        <div class="gl-h">Daily energy — last 28 days</div>
+        <div class="gl-h">Daily energy, last 28 days</div>
         <div class="gl-sub">One chart per circuit, so a spike or a day off is easy to spot.</div>
         ${renderCircuitHistoryCharts(d.circuits, d.circuit_history)}
       </div>
@@ -4432,7 +4513,7 @@ async function refresh() {
           <div class="gl-h">GridWarm</div>
           ${renderGridwarmModeToggle(d.gridwarm_control_mode)}
         </div>
-        <div class="gl-sub">Runs the heat pump the efficient way: the lowest flow temperature that meets a least-cost plan for the next day, re-planned every 5 minutes from the room, the weather forecast and the tariff. READ-ONLY only predicts; ACTIVE commands.${d.engine_version ? ` <span style="opacity:.6">engine v${esc(String(d.engine_version))}</span>` : ''}</div>
+        <div class="gl-sub">Runs the heat pump the efficient way: the lowest flow temperature that meets a least-cost plan for the next day, re-planned every 5 minutes from the room, the weather forecast and the tariff. Read only just predicts; Active sends the commands.${d.engine_version ? ` <span style="opacity:.6">engine v${esc(String(d.engine_version))}</span>` : ''}</div>
         ${renderHouseHero(d)}
         ${renderHotWaterHero(d)}
         <div class="gl-h" style="margin-top:18px;font-size:13px">All zones</div>
@@ -4450,12 +4531,12 @@ async function refresh() {
     <div class="tab-page" data-tab="tariffs">
       <div class="gl-wrap">
         <div class="gl-h">Tariff comparison</div>
-        <div class="gl-sub">Estimated cost over the same plan horizon, each tariff re-optimised under your active strategy (<b style="color:var(--ink)">${esc(d.mode_active)}</b>) — not just today's rates re-applied to today's plan.</div>
+        <div class="gl-sub">Estimated cost over the same plan horizon, each tariff re-optimised under your active strategy (<b style="color:var(--ink)">${esc(d.mode_active)}</b>), not just today's rates re-applied to today's plan.</div>
         ${renderTariffCompare(d.compare_results, d.best_tariff)}
       </div>
       <div class="gl-wrap">
         <div class="gl-h">Real 30-day tariff backtest</div>
-        <div class="gl-sub">What each tariff's own real rate structure would actually have cost, applied to what you genuinely used and exported each day — not a re-optimised plan. Builds up one real day at a time; a tariff with fewer real days behind it (shown per row) is a thinner sample than one that's been tracked the whole month.</div>
+        <div class="gl-sub">What each tariff's own real rate structure would actually have cost, applied to what you genuinely used and exported each day, not a re-optimised plan. Builds up one real day at a time; a tariff with fewer real days behind it (shown per row) is a thinner sample than one that's been tracked the whole month.</div>
         ${renderTariffBacktest(d.tariff_backtest_totals, d.tariff_backtest_days)}
       </div>
       ${renderEvSchedule(d.ev_schedule)}
@@ -4469,13 +4550,13 @@ async function refresh() {
     </div>
     <div class="tab-page" data-tab="log">
       <div class="gl-wrap">
-        <div class="gl-h">Decision log — what changed, and why</div>
+        <div class="gl-h">Decision log, what changed, and why</div>
         <div class="gl-scroll">${renderLog(d.log_entries)}</div>
       </div>
     </div>
   `;
   // The Circuits tab only makes sense once something's actually
-  // detected — the nav button lives outside this template (it's part
+  // detected - the nav button lives outside this template (it's part
   // of the static page shell, not re-rendered every refresh), so its
   // visibility has to be toggled here instead of just conditionally
   // included above. If it disappears (last label removed) while it was
@@ -4487,7 +4568,7 @@ async function refresh() {
     currentTab = 'overview';
   }
   // GridWarm tab only makes sense once a heat pump zone is actually
-  // configured — same on-demand nav visibility pattern as Circuits above.
+  // configured - same on-demand nav visibility pattern as Circuits above.
   const hasGridwarm = !!(d.thermal_zones && d.thermal_zones.length) || !!d.space_heating_settings;
   fillGridwarmDatalists();
   document.getElementById('gl-nav-gridwarm').style.display = hasGridwarm ? '' : 'none';
@@ -4539,6 +4620,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Versioned by the page (?v=mtime), so it can be cached for good.
             self.send_response(200)
             self.send_header("Content-Type", "image/webp")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+            self.end_headers()
+            self.wfile.write(body)
+        elif "/assets/fonts/" in path and path.endswith(".woff2"):
+            name = os.path.basename(path)
+            if not re.fullmatch(r"IBMPlex[A-Za-z]+(-\d+)?\.woff2", name):
+                self._send(404, b"not found", "text/plain")
+                return
+            try:
+                with open(os.path.join(ASSETS_DIR, "fonts", name), "rb") as f:
+                    body = f.read()
+            except OSError:
+                self._send(404, b"not found", "text/plain")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "font/woff2")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
             self.end_headers()
@@ -4646,7 +4744,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             "input_select.gridlock_mode_override", option=mode)
             self._send(200, json.dumps({"ok": True, "mode": mode}).encode(),
                        "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_gridwarm_pause(self):
@@ -4655,7 +4753,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length) or b"{}")
             entity = str(body.get("pause_helper", ""))
             paused = bool(body.get("paused"))
-            # Only ever GridWarm's own auto-created pause helpers — this
+            # Only ever GridWarm's own auto-created pause helpers - this
             # endpoint must not become a general "flip any input_boolean"
             # proxy just because the payload shape would allow it.
             if not entity.startswith("input_boolean.gridlock_gridwarm_control_"):
@@ -4671,7 +4769,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 current = (ha_get_all_states().get(entity) or {}).get("attributes") or {}
                 ha_set_state(entity, "off" if paused else "on", current)
             self._send(200, json.dumps({"ok": True}).encode(), "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_gridwarm_mode(self):
@@ -4693,7 +4791,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 current = (ha_get_all_states().get("input_select.gridlock_gridwarm_mode") or {}).get("attributes") or {}
                 ha_set_state("input_select.gridlock_gridwarm_mode", mode, current)
             self._send(200, json.dumps({"ok": True, "mode": mode}).encode(), "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_gridwarm_target(self):
@@ -4724,7 +4822,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if ent and str(ent).startswith("climate."):
                 ha_call_service("climate/set_temperature", ent, temperature=value)
             self._send(200, json.dumps({"ok": True, "value": value}).encode(), "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_gridwarm_settings(self):
@@ -4744,7 +4842,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 merged = merge_space_heating_settings(body)
             save_gridwarm_settings(space_heating_diff(merged))
             self._send(200, json.dumps({"ok": True, "settings": merged}).encode(), "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_gridwarm_tank_setpoint(self):
@@ -4771,7 +4869,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             ha_call_service("number/set_value", entity, value=round(value))
             self._send(200, json.dumps({"ok": True, "value": round(value)}).encode(), "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_gridwarm_hot_water(self):
@@ -4794,7 +4892,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             save_gridwarm_settings(space_heating_diff(merged))
             self._send(200, json.dumps({"ok": True, "hot_water": merged["hot_water"]}).encode(),
                        "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_flex_entities(self):
@@ -4924,7 +5022,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                    "names": {e: ((st.get("attributes") or {}).get("friendly_name") or e)
                              for e, st in states.items()}}
             self._send(200, json.dumps(out).encode(), "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_gridwarm_fix_requirement(self):
@@ -4951,11 +5049,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 ha_call_service(f"{domain}/select_option", entity, option=wanted)
             else:
                 self._send(400, json.dumps(
-                    {"error": f"can't set a {domain} entity to '{wanted}' from here — do it in HA"}).encode(),
+                    {"error": f"can't set a {domain} entity to '{wanted}' from here, do it in HA"}).encode(),
                     "application/json")
                 return
             self._send(200, json.dumps({"ok": True}).encode(), "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_gridwarm_rename_zone(self):
@@ -4978,7 +5076,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(200, json.dumps({"ok": True, "zone": zone_key,
                                         "display_name": display_name}).encode(),
                        "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_warranty_add(self):
@@ -5024,7 +5122,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             entries.append(entry)
             save_warranty_entries(entries)
             self._send(200, json.dumps({"ok": True, "entry": entry}).encode(), "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_warranty_delete(self):
@@ -5035,7 +5133,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             entries = [e for e in load_warranty_entries() if e.get("name") != name]
             save_warranty_entries(entries)
             self._send(200, json.dumps({"ok": True}).encode(), "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_ev_schedule(self):
@@ -5050,7 +5148,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             # 0 is a valid explicit "off"; anything else below half an
             # hour is almost certainly a typo (e.g. scientific notation
-            # like "1e-9") rather than a genuine setting — a bare 0-24
+            # like "1e-9") rather than a genuine setting - a bare 0-24
             # range check let exactly that through and get saved for
             # real. Server-side mirror of the same check in
             # saveEvSchedule() above, since this endpoint isn't only
@@ -5070,7 +5168,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         "daily_charge_hours": hours, "high_price_notify_p": notify_p}
             save_ev_schedule_settings(settings)
             self._send(200, json.dumps({"ok": True, **settings}).encode(), "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_ev_assist(self):
@@ -5081,7 +5179,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             save_ev_schedule_settings(settings)
             self._send(200, json.dumps({"ok": True, "charge_assist": settings["charge_assist"]}).encode(),
                        "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_axle(self):
@@ -5112,7 +5210,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             save_axle_settings(settings)
             self._send(200, json.dumps({"ok": True, "has_key": bool(settings.get("api_key"))}).encode(),
                        "application/json")
-        except Exception as exc:  # noqa: BLE001 — surface it to the caller, don't crash the server
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
 
     def _handle_autho_solar(self):
@@ -5148,7 +5246,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         # The page's JS is embedded in this HTML (no separate .js file),
         # so any browser caching of it silently serves stale code after
-        # an update — no visible sign anything's wrong, just old bugs
+        # an update - no visible sign anything's wrong, just old bugs
         # that look like they were never fixed.
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
         self.send_header("Pragma", "no-cache")

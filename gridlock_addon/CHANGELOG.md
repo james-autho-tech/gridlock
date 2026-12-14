@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.94.0 - 2026-12-14
+
+### Dashboard look
+- New palette: graphite with orange for peak/cost, blue for cheap/export, sage for savings, sand for load
+- IBM Plex Sans and Plex Mono, bundled in the add-on (`assets/fonts/`, SIL Open Font License), no internet needed
+- Sections separated by hairlines instead of rounded cards; flat bars, no gradients, glow or pulsing
+- No emoji, no all-caps labels or pills; action tags in sentence case with a small colour square
+- Plan table shading: blue for cheap slots, orange that deepens with price, grey for size
+- Engine messages shown without long dashes; smallest text raised to 12px
+
 ## 3.93.2 - 2026-12-14
 
 ### Changes
