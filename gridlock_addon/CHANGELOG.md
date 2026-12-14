@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.98.6 - 2026-12-14
+
+### Overview
+- Price sign: prices of 100p or more (or negative) shrink to fit the sign
+
 ## 3.98.5 - 2026-12-14
 
 ### Overview

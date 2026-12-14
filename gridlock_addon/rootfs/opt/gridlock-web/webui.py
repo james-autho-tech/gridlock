@@ -2735,7 +2735,7 @@ function renderFlow(f, bypassActive, house, d) {
     return `<text transform="matrix(${m})" x="${x}" y="${h * 0.86}" text-anchor="${anchor}" font-size="${size}" fill="${fill}" style="font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums"${extra}>${esc(txt)}</text>`;
   };
   const sRow = (y, lbl, val, c, sub) => faceLine('sign', 236, 510, y, y + 32, 16, 'start', 26, '#D9D3C9', lbl, ' letter-spacing="3"')
-    + faceLine('sign', 236, 510, y + 34, y + 108, 222, 'end', 68, c, val, ' font-weight="500"')
+    + faceLine('sign', 236, 510, y + 34, y + 108, 222, 'end', Math.min(68, 68 * 5 / String(val).length), c, val, ' font-weight="500"')
     + (sub ? faceLine('sign', 236, 510, y + 110, y + 136, 222, 'end', 22, '#A39D93', sub) : '');
   const sign = d ? sRow(14, 'NOW', pence(nowP), '#F08A3C', '') + sRow(178, 'CHEAP', pence(cheapP), '#A5C48F', cheapAt) + sRow(352, 'EXPORT', pence(d.export_p), '#EEEAE3', '') : '';
   const evKw = num(f.ev_kw), perHour = Number.isFinite(nowP) ? evKw * nowP / 100 : null;
