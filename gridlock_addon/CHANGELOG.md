@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.98.5 - 2026-12-14
+
+### Overview
+- Price sign and pump screen drawn as plain SVG text, each line fitted to its strip of the face: no CSS 3D, no measuring the page, shows in every browser
+
 ## 3.98.4 - 2026-12-14
 
 ### Overview
