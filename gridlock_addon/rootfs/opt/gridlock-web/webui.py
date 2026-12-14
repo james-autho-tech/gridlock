@@ -594,6 +594,7 @@ def build_status():
     return {
         "flow": flow,
         "house": HOUSE,
+        "web_version": WEB_VERSION,
         "soc": as_float(soc),
         "target": as_float(target),
         "import_p": as_float(imp) * 100,
@@ -4866,6 +4867,7 @@ function renderSavingSessions(joined, available) {
   }
   return parts.join('');
 }
+const PAGE_VERSION = '__WEB_VERSION__';
 async function refresh() {
   let d;
   try {
@@ -4874,6 +4876,9 @@ async function refresh() {
     const resp = await fetch('api/status', { signal: ctrl.signal });
     clearTimeout(t);
     d = tidyText(await resp.json());
+    // A page left open keeps its old code while the data moves on: after an
+    // update, load the new page rather than draw new data with old code.
+    if (d.web_version && d.web_version !== PAGE_VERSION) { location.reload(); return; }
     latestPlanTable = d.plan_table || { columns: [], rows: [] };
     latestStatus = d;
     if (pendingTarget !== null && !zoneTargetBusy) {
@@ -5105,6 +5110,11 @@ def load_house():
 
 
 HOUSE = load_house()
+
+# This file's own version: the page carries it, and reloads itself when the
+# status reports a newer one (after an add-on update).
+WEB_VERSION = str(int(os.path.getmtime(os.path.abspath(__file__))))
+PAGE = PAGE.replace("__WEB_VERSION__", WEB_VERSION)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):

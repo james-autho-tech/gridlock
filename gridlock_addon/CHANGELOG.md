@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.98.2 - 2026-12-14
+
+### Dashboard
+- A page left open reloads itself after an add-on update, instead of drawing new data with old code (the price sign showed blank)
+
 ## 3.98.1 - 2026-12-14
 
 ### Overview
