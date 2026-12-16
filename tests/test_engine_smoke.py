@@ -751,7 +751,7 @@ def test_a_night_fill_frees_the_house_as_soon_as_the_tank_is_full(engine):
     # 12-13 Nov 2026: a 24 C tank booked a 4 h night run at 23:00, the tank
     # was full at 00:13, and the house still couldn't heat until 03:05.
     g, _ = engine
-    _seed_house(g, room_temp="18.0")
+    _seed_house(g, room_temp="14.0")
     _seed_tank(g)
     from datetime import timedelta
     with open(g._dashboard_path("gridwarm_settings.json"), "w") as f:
@@ -1507,3 +1507,103 @@ def test_publish_bill_runs_and_expects_the_smart_charging_saving(engine):
     g._publish_bill(datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc))
     attrs = g.published["sensor.gridlock_bill"]["attributes"]
     assert any("December" in e["title"] for e in attrs["forecast"].get("expected_credits") or [])
+
+
+TANK_T = "sensor.loft_heatpump_controller_water_tank_temperature_t5"
+TANK_SW = {"target": {"entity_id": "switch.loft_heatpump_controller_power_dhw_t5s"}}
+
+
+def _cold_tank(g):
+    _seed_house(g)
+    _seed_tank(g)
+    with open(g._dashboard_path("gridwarm_settings.json"), "w") as f:
+        json.dump({"hot_water": {"legionella_enabled": False, "control_safety_min_temp": 20}}, f)
+    from datetime import timedelta
+    now = g.get_now()
+    g.states[TANK_T]["state"] = "52.0"
+    g._publish_thermal_forecast(now)
+    # Nothing planned: only the floor can ask for heat.
+    real = g._plan_dhw
+    g._plan_dhw = lambda *a, **k: dict(real(*a, **k), heat_now=False)
+    g.states[TANK_T]["state"] = "19.0"
+    t = now + timedelta(hours=3)
+    g.calls.clear()
+    g._publish_thermal_forecast(t)
+    assert ("switch/turn_on", TANK_SW) in g.calls
+    g.states[TANK_SW["target"]["entity_id"]]["state"] = "on"
+    g.calls.clear()
+    return t
+
+
+def test_a_cold_tank_is_not_switched_off_as_soon_as_it_warms_a_degree(engine):
+    from datetime import timedelta
+    g, _ = engine
+    t = _cold_tank(g)
+    g.states[TANK_T]["state"] = "21.0"
+    g._publish_thermal_forecast(t + timedelta(minutes=5))
+    g.states[TANK_T]["state"] = "27.0"
+    g._publish_thermal_forecast(t + timedelta(minutes=20))
+    assert ("switch/turn_off", TANK_SW) not in g.calls
+    g.states[TANK_T]["state"] = "30.0"
+    g._publish_thermal_forecast(t + timedelta(minutes=30))
+    assert ("switch/turn_off", TANK_SW) in g.calls
+
+
+def test_a_cold_tank_run_ends_on_time_even_if_the_sensor_sticks(engine):
+    from datetime import timedelta
+    g, _ = engine
+    t = _cold_tank(g)
+    g.states[TANK_T]["state"] = "22.0"
+    g._publish_thermal_forecast(t + timedelta(minutes=55))
+    assert ("switch/turn_off", TANK_SW) not in g.calls
+    g._publish_thermal_forecast(t + timedelta(minutes=61))
+    assert ("switch/turn_off", TANK_SW) in g.calls
+
+
+def test_the_learned_water_offset_raises_planned_heat_not_the_flow_limit(engine):
+    g, _ = engine
+    _seed_house(g, room_temp="14.0")
+    g.states["sensor.loft_heatpump_controller_outdoor_ambient_temperature"]["state"] = "-5.0"   # the cap binds
+    g.states["weather.forecast_home"]["attributes"]["temperature"] = "-5.0"
+    with open(g._dashboard_path("gridwarm_settings.json"), "w") as f:
+        json.dump({"flow_max": 28, "recovery_flow_cap": 28}, f)
+
+    def plan():
+        g._publish_thermal_forecast(g.get_now())
+        zones = g.published["sensor.gridlock_gridwarm"]["attributes"]["zones"]
+        return next(z for z in zones if z["name"] == "House")["flow"]
+
+    before = plan()
+    g.thermal_learning_state["House"]["water_offset"] = 2.2
+    after = plan()
+    assert after["plan_heat_kwh_today"] > before["plan_heat_kwh_today"] * 1.2
+    assert all(p["flow"] is None or p["flow"] <= 28 for p in after["plan"])
+
+
+def test_a_day_of_heating_teaches_the_water_offset(engine):
+    from datetime import timedelta
+    g, _ = engine
+    state, hp = {}, {"activity": "Heating", "compressor_hz": 29, "flow_setpoint_live": 28.0}
+    zone = {"name": "House", "heat_counter_entity": "sensor.h", "control_entity": "switch.c",
+            "emitter_rated_w_at_dt50": 27156.0, "water_dt": 5.0}
+    g.states["switch.c"] = {"state": "on", "attributes": {}}
+    t = g.get_now().replace(hour=0)
+    for i in range(12 * 24 + 12):
+        g.states["sensor.h"] = {"state": str(1000 + int(i * 5 / 60 * 2.24)), "attributes": {}}
+        g._learn_water_offset(zone, state, t + timedelta(minutes=5 * i), 20.3, hp)
+    assert 1.5 < state["water_offset"] < 3.0
+
+
+def test_short_cycling_is_reported_once_a_day(engine):
+    from datetime import timedelta
+    g, _ = engine
+    sent = []
+    g._notify = lambda title, msg: sent.append(title)
+    t = g.get_now()
+    rows = [{"state": "off", "start": t.isoformat(), "end": t.isoformat()}]
+    for i in range(4):
+        a = t + timedelta(hours=i)
+        rows.append({"state": "on", "start": a.isoformat(), "end": (a + timedelta(minutes=5)).isoformat()})
+    for _i in range(2):
+        g._check_cycling({"binary_sensor.x_compressor_running": rows}, t)
+    assert sent == ["GridLock: heat pump is short cycling"]

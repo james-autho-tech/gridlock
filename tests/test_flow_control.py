@@ -313,3 +313,47 @@ def test_fit_daily_balance_refuses_flat_weather_and_few_days():
     assert core_flow.fit_daily_balance(flat, 0.0078, 170.0) is None
     few = [{"heat_kwh": 40.0 + i * 5, "indoor": 19.5, "outdoor": 12.0 - i} for i in range(5)]
     assert core_flow.fit_daily_balance(few, 0.0078, 170.0) is None
+
+
+def test_water_offset_is_learned_from_metered_days_and_predicts_the_next():
+    from core import flow_control as f
+    rated = 27156.0
+    # Real days (16-12-2026 replay): hours switched on, setting, room, metered heat.
+    days = [dict(heat_kwh=h, hours=o, setpoint=s, room=r) for h, o, s, r in
+            [(61, 21.8, 28.8, 19.41), (53, 20.4, 28.1, 19.58), (49, 21.6, 27.3, 19.63), (53, 22.0, 27.4, 19.63),
+             (93, 21.8, 31.1, 18.91), (90, 22.4, 30.1, 19.41), (61, 21.8, 28.6, 19.59), (55, 22.2, 28.3, 19.62)]]
+    off = f.learn_water_offset(days, rated)
+    assert 1.9 < off < 2.6
+    predicted = f.emitter_output_w(28.0 - 2.5 + off, 20.33, rated) * 22.3 / 1000
+    assert abs(predicted - 50) < 5
+    assert f.emitter_output_w(28.0 - 2.5, 20.33, rated) * 22.3 / 1000 < 35   # what it planned before
+
+
+def test_water_offset_needs_a_real_day_and_stays_in_range():
+    from core import flow_control as f
+    assert f.learn_water_offset([], 20000) is None
+    assert f.learn_water_offset([dict(heat_kwh=5, hours=2, setpoint=28, room=20)], 20000) is None
+    assert f.learn_water_offset([dict(heat_kwh=200, hours=24, setpoint=25, room=20)], 5000) == f.MAX_WATER_OFFSET
+    assert f.learn_water_offset([dict(heat_kwh=1, hours=24, setpoint=45, room=20)], 20000) == 0.0
+
+
+def _sessions(start, runs):
+    """runs: [(minutes on, minutes off after)], behind a clipped first session."""
+    from datetime import timedelta
+    out, t = [{"state": "off", "start": start.isoformat(), "end": start.isoformat()}], start
+    for on, off in runs:
+        out.append({"state": "on", "start": t.isoformat(), "end": (t + timedelta(minutes=on)).isoformat()})
+        t += timedelta(minutes=on + off)
+    return out
+
+
+def test_cycling_verdict():
+    from datetime import datetime, timezone
+    from core import flow_control as f
+    t = datetime(2026, 12, 15, 0, 0, tzinfo=timezone.utc)
+    ok = f.cycling_stats(_sessions(t, [(70, 100)] * 8), t)
+    assert (ok["verdict"], ok["starts"], ok["median_min"], ok["max_starts_per_hour"]) == ("ok", 8, 70, 1)
+    assert f.cycling_stats(_sessions(t, [(70, 100), (4, 60), (70, 100)]), t)["verdict"] == "ok"   # one odd run
+    assert f.cycling_stats(_sessions(t, [(5, 60)] * 3), t)["verdict"] == "short_cycling"
+    assert f.cycling_stats(_sessions(t, [(11, 3)] * 5), t)["verdict"] == "short_cycling"
+    assert f.cycling_stats([], t) is None

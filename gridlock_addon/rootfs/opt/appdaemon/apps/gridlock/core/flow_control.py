@@ -40,6 +40,7 @@ Three pieces, all pure functions with no HA knowledge:
 """
 
 import math
+from datetime import datetime, timedelta
 
 from core import thermal as core_thermal
 
@@ -230,6 +231,80 @@ def fit_daily_balance(days, heat_loss_degrees, heat_loss_watts, min_days=10):
     if not 500.0 <= mass <= 50000.0 or not 0.0 <= gains <= 3000.0:
         return None
     return mass, gains
+
+
+# The furthest the real average water temperature is believed to sit above
+# the one the setpoint implies, °C.
+MAX_WATER_OFFSET = 6.0
+
+
+def water_offset_from_day(heat_kwh, hours, setpoint, room_temp, rated_w_at_dt50, water_dt=5.0,
+                          exponent=EMITTER_EXPONENT):
+    """How far the water really averages above what the setpoint implies
+    (setpoint - water_dt/2), from one day's metered heat. A compressor
+    that can't turn down far enough runs past its setpoint, rests, and
+    runs again: the radiators give off what the AVERAGE water temperature
+    over runs and rests gives, and that isn't the setpoint's.
+    hours: how long heating was switched on (runs and rests, hot water
+    runs excluded). None when there's too little to go on."""
+    if not heat_kwh or not hours or hours < 6.0 or heat_kwh <= 0 or rated_w_at_dt50 <= 0:
+        return None
+    power_w = heat_kwh * 1000.0 / hours
+    mean = mean_water_temp_for(power_w, room_temp, rated_w_at_dt50, exponent)
+    return mean - (setpoint - water_dt / 2.0)
+
+
+def learn_water_offset(days, rated_w_at_dt50, water_dt=5.0, keep=7):
+    """The offset over the last `keep` usable days: the median, so one odd
+    day (a warm-up, a door left open) doesn't move it. days: [{"heat_kwh",
+    "hours", "setpoint", "room"}], oldest first. None with no usable day."""
+    vals = [water_offset_from_day(d["heat_kwh"], d["hours"], d["setpoint"], d["room"],
+                                  rated_w_at_dt50, water_dt) for d in days or []]
+    vals = sorted([v for v in vals if v is not None][-keep:])
+    if not vals:
+        return None
+    n = len(vals)
+    mid = vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) / 2.0
+    return min(MAX_WATER_OFFSET, max(0.0, mid))
+
+
+# A run shorter than this is a short one; this many in 24 h, or this many
+# starts inside one hour, is short cycling.
+SHORT_RUN_MINUTES = 10.0
+SHORT_RUNS_PER_DAY = 3
+STARTS_PER_HOUR = 4
+
+
+def cycling_stats(sessions, now):
+    """Is the compressor short cycling? sessions: [{"state", "start", "end"}]
+    for the last 24 h (core/diagnostics.py), ISO times. The first session
+    began before the window and the last may still be running, so neither
+    counts towards run lengths. -> None without any history."""
+    if not sessions:
+        return None
+    starts, lengths = [], []
+    for i, s in enumerate(sessions):
+        if str(s.get("state")).lower() != "on" or i == 0:
+            continue
+        try:
+            a = datetime.fromisoformat(str(s["start"]))
+            b = datetime.fromisoformat(str(s["end"])) if s.get("end") else None
+        except (KeyError, ValueError):
+            continue
+        starts.append(a)
+        if b is not None:
+            lengths.append((b - a).total_seconds() / 60.0)
+    per_hour = max((sum(1 for t in starts if timedelta(0) <= t - s < timedelta(hours=1)) for s in starts),
+                   default=0)
+    short = sum(1 for m in lengths if m < SHORT_RUN_MINUTES)
+    lengths.sort()
+    n = len(lengths)
+    median = None if not n else lengths[n // 2] if n % 2 else (lengths[n // 2 - 1] + lengths[n // 2]) / 2.0
+    cycling = short >= SHORT_RUNS_PER_DAY or per_hour >= STARTS_PER_HOUR
+    return {"starts": len(starts), "short_runs": short, "max_starts_per_hour": per_hour,
+            "shortest_min": round(lengths[0]) if n else None,
+            "median_min": round(median) if median is not None else None,
+            "verdict": "short_cycling" if cycling else "ok", "ts": now.isoformat()}
 
 
 def steady_state_loss_w(internal_temp, external_temp, params):

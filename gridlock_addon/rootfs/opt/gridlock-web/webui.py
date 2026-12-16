@@ -277,6 +277,7 @@ def heatpump_diagnostics_data(diag_state):
         "watched_entities": data.get("watched_entities") or [],
         "live_status": data.get("live_status") or {},
         "sessions": data.get("sessions") or {},
+        "cycling": data.get("cycling"),
         "temperature_series": data.get("temperature_series") or {},
         "external_events": data.get("external_events") or (diag_state.get("attributes") or {}).get("external_events") or [],
     }
@@ -1266,6 +1267,8 @@ PAGE = r"""<!doctype html>
   .gw-block { position:absolute; top:0; bottom:0; padding:6px 8px; box-sizing:border-box; overflow:hidden; color:var(--bg); font-size:12px; }
   .gw-block > div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .gw-block > .num { font-weight:500; }
+  .gw-run { position:absolute; bottom:0; height:10px; background:var(--bg); opacity:.55; pointer-events:none; }
+  .gw-legend i.gw-run-key { background:linear-gradient(to top, color-mix(in srgb, var(--bg) 55%, var(--green)) 50%, var(--green) 50%); }
   .gw-marks { position:relative; height:22px; }
   .gw-mark { position:absolute; top:2px; transform:translateX(-50%); font-size:13px; white-space:nowrap; }
   .gw-ticks { display:flex; justify-content:space-between; font-size:12px; color:var(--dim); border-top:1px solid var(--line); padding-top:6px; }
@@ -2321,7 +2324,8 @@ function renderHeatSchedule(z, d) {
     if (hwRuns.length) parts.push(plural(hwRuns.length, 'hot water run').toLowerCase());
     const heatHours = plan.filter(p => Number(p.heat_kwh) > 0.001).length * slotMs / 3600000;
     const cheapShare = totalHeat > 0 ? plan.filter(isCheap).reduce((a, p) => a + Number(p.heat_kwh), 0) / totalHeat : 0;
-    headline = `Next 24 hours: heating for ${heatHours % 1 ? n1(heatHours) : heatHours} hours${hwRuns.length ? `, ${plural(hwRuns.length, 'hot water run').toLowerCase()}` : ''}, ${Math.round(cheapShare * 100)}% of the heat on the night rate.`;
+    const cy = f.cycle;
+    headline = `Next 24 hours: heating for ${cy ? `about ${Math.round(cy.run_hours)} hours in ${cy.runs} run${cy.runs === 1 ? '' : 's'}` : `${heatHours % 1 ? n1(heatHours) : heatHours} hours`}${hwRuns.length ? `, ${plural(hwRuns.length, 'hot water run').toLowerCase()}` : ''}, ${Math.round(cheapShare * 100)}% of the heat on the night rate.`;
   }
   const saved = Number(z.predicted_cost_today_baseline) - Number(z.predicted_cost_today);
   const fig = (lbl, val, color) => `<div class="gw-fig"><div class="lbl">${lbl}</div><div class="val num"${color ? ` style="color:${color}"` : ''}>${val}</div></div>`;
@@ -2384,7 +2388,18 @@ function renderHeatSchedule(z, d) {
   const pastHw = past.dhw.map(r => block(r.s, r.e, 'var(--violet)', 'Hot water', '', true, `Hot water ${hm(r.s)} to ${hm(r.e)}`)).join('');
   const pastTbh = past.tbh.map(r => `<div class="gw-tbh" style="left:${at(r.s)};width:max(4px, ${wid(r.s, r.e)})" title="Immersion ${esc(hm(r.s))} to ${esc(hm(r.e))}"></div>`).join('');
   // The plan: heating and hot water blocks, and whatever's left is resting.
-  const futHeat = heatRuns.map(r => block(Math.max(slotT(r.start), now), slotT(r.end), 'var(--green)', 'Heating', `${endTime(Math.max(r.start, Math.floor((now - t0) / slotMs)))} to ${endTime(r.end)}, ${r.what}`)).join('');
+  // The unit can't turn down to the plan's average: it runs at its minimum,
+  // rests, and runs again. A strip along the block shows about how often.
+  const runStrip = (r) => {
+    const cy = f.cycle;
+    if (!cy || !(totalHeat > 0)) return '';
+    const a = Math.max(slotT(r.start), now), b = slotT(r.end);
+    const runMs = cy.run_hours * 3600000 * (r.kwh / totalHeat);
+    const k = Math.max(1, Math.round(runMs / (cy.run_min * 60000)));
+    const period = (b - a) / k, on = Math.min(period, runMs / k);
+    return Array.from({ length: k }, (_, i) => `<div class="gw-run" style="left:${at(a + i * period + (period - on) / 2)};width:${wid(0, on)}" title="Expected run, about ${cy.run_min} minutes"></div>`).join('');
+  };
+  const futHeat = heatRuns.map(r => block(Math.max(slotT(r.start), now), slotT(r.end), 'var(--green)', 'Heating', `${endTime(Math.max(r.start, Math.floor((now - t0) / slotMs)))} to ${endTime(r.end)}, ${r.what}`) + runStrip(r)).join('');
   const tankFrom = tz && tz.current_temp !== null && tz.current_temp !== undefined ? `tank ${n1(tz.current_temp, 0)} to ` : 'tank to ';
   const futHw = hwRuns.map(r => block(Math.max(slotT(r.start), now), slotT(r.end), 'var(--violet)', 'Hot water', `${endTime(r.start)} to ${endTime(r.end)}${hws.night_target ? `, ${tankFrom}${n1(hws.night_target, 0)} °C` : ''}`)).join('');
   const busy = [...past.heat, ...past.dhw,
@@ -2420,7 +2435,7 @@ function renderHeatSchedule(z, d) {
         <div></div><div class="gw-split"><span class="lbl" style="left:0">Last 24 hours, what it did</span><span class="lbl" style="left:${at(now)};padding-left:8px">Now, then the plan</span></div>
         <div class="lbl">Price</div><div class="gw-track gw-track-price">${priceRow}${nowLine}</div>
         <div class="gw-row-l">Heat pump${tankNow}</div><div class="gw-track">${restHtml}${pastHeat}${pastHw}${pastTbh}${futHeat}${futHw}${nowLine}</div>
-        <div></div><div class="gw-legend"><span><i style="background:var(--green)"></i>Heating</span><span><i style="background:var(--violet)"></i>Hot water</span>${past.tbh.length ? '<span><i style="background:var(--red)"></i>Immersion</span>' : ''}<span><i style="background:var(--green);opacity:.5"></i>faded: what it did</span>${lgNote ? `<span class="gw-legend-end">${esc(lgNote)}</span>` : ''}</div>
+        <div></div><div class="gw-legend"><span><i style="background:var(--green)"></i>Heating</span><span><i style="background:var(--violet)"></i>Hot water</span>${past.tbh.length ? '<span><i style="background:var(--red)"></i>Immersion</span>' : ''}<span><i style="background:var(--green);opacity:.5"></i>faded: what it did</span>${f.cycle ? '<span><i class="gw-run-key"></i>expected runs, times approximate</span>' : ''}${lgNote ? `<span class="gw-legend-end">${esc(lgNote)}</span>` : ''}</div>
         <div class="lbl">Room, expected</div><div class="gw-marks">${marks}</div>
         <div></div><div class="num gw-ticks gw-ticks-abs">${ticks.join('')}</div>
       </div>
@@ -2447,9 +2462,14 @@ function renderPlanTrust(z, d) {
     // per degree (learned: heat loss x thermal mass, W per °C).
     const ua = Number(z.learned_heat_loss_degrees) * Number(z.learned_thermal_mass);
     const scaled = ua > 0 ? Math.max(0, used - ua * warmer * 24 / 1000) : used;
-    const ratio = scaled > 0 ? planned / scaled : 1;
-    const note = `Planned for the next 24 h: ${n1(planned)} kWh of heat, outside about ${n1(outsidePlan)} °C. The last ${full.length} days the heating put out ${n1(used, 0)} kWh a day, outside about ${n1(outsideUsed)} °C${ua > 0 && Math.abs(warmer) > 0.5 ? `, which is about ${n1(scaled, 0)} kWh at tomorrow's temperature` : ''}.`;
-    if (ratio < 0.6) verdict = `<div class="gw-verdict bad"><div>Probably not yet: it plans about ${ratio < 0.15 ? 'a tenth' : ratio < 0.4 ? `a ${ratio < 0.28 ? 'fifth' : 'third'}` : 'half'} of the heat the house has been using.</div><div class="lbl">${esc(note)}</div></div>`;
+    // Heat the plan takes out of (or puts into) the house by letting it
+    // cool or warm over the day: that's planned, not missing.
+    const tEndC = Number(f.plan[f.plan.length - 1].temp), drift = tEndC - Number(z.current_temp);
+    const stored = Number(z.learned_thermal_mass) > 0 ? drift * Number(z.learned_thermal_mass) / 1000 : 0;
+    const expected = Math.max(0, scaled + stored);
+    const ratio = expected > 0 ? planned / expected : 1;
+    const note = `Planned for the next 24 h: ${n1(planned)} kWh of heat, outside about ${n1(outsidePlan)} °C. The last ${full.length} days the heating put out ${n1(used, 0)} kWh a day, outside about ${n1(outsideUsed)} °C${ua > 0 && Math.abs(warmer) > 0.5 ? `, which is about ${n1(scaled, 0)} kWh at tomorrow's temperature` : ''}.${Math.abs(drift) >= 0.2 ? ` The plan lets the house ${drift < 0 ? 'cool' : 'warm'} by ${n1(Math.abs(drift))} °C, which ${drift < 0 ? 'saves' : 'takes'} about ${n1(Math.abs(stored), 0)} kWh.` : ''}`;
+    if (ratio < 0.6) verdict = `<div class="gw-verdict bad"><div>Probably not yet: it plans about ${ratio < 0.15 ? 'a tenth' : ratio < 0.4 ? `a ${ratio < 0.28 ? 'fifth' : 'third'}` : 'half'} of the heat the house should need.</div><div class="lbl">${esc(note)}</div></div>`;
     else if (ratio > 1.6) verdict = `<div class="gw-verdict warn"><div>It plans more heat than the house has been using.</div><div class="lbl">${esc(note)}</div></div>`;
     else verdict = `<div class="gw-verdict good"><div>Yes: in line with what the house has been using.</div><div class="lbl">${esc(note)}</div></div>`;
 
@@ -2465,12 +2485,17 @@ function renderPlanTrust(z, d) {
     ${z.learned_gain_w != null ? row('Free heat (people, appliances, cooking)', `${Number(z.learned_gain_w).toLocaleString()} W`, z.gain_from_meters ? 'Learned from a month of metered heat' : 'Starting value: needs about 10 days with different weather', !!z.gain_from_meters) : ''}
     ${row('Heat loss', `${z.learned_heat_loss_degrees} °C/h/°C`, obs ? `Learned, ${obs} cool-downs` : 'Starting value, not learned yet', obs > 0)}
     ${row('Radiators', `${Number(z.learned_emitter_w_at_dt50).toLocaleString()} W`, same(z.learned_emitter_w_at_dt50, z.config_emitter_w_at_dt50) ? 'Starting value, not learned yet' : 'Learned', !same(z.learned_emitter_w_at_dt50, z.config_emitter_w_at_dt50))}
-    ${row('COP factor', n1(z.learned_cop_eta, 2), !same(z.learned_cop_eta * 100, z.config_cop_eta * 100) ? "From the unit's meters" : weekCop ? `Starting value: the meters' COP ${n1(weekCop, 1)} is beyond what the model allows` : 'Starting value', !same(z.learned_cop_eta * 100, z.config_cop_eta * 100))}
+    ${row('Pump minimum output', `${Number(z.learned_min_output_w).toLocaleString()} W`, z.min_output_learned === 'yes' ? 'Learned: below this it runs and rests' : 'Starting value, not learned yet', z.min_output_learned === 'yes')}
+    ${row('Water above its setting, on average', z.learned_water_offset != null ? `${n1(z.learned_water_offset)} °C` : '-', z.learned_water_offset != null ? 'Learned from the metered heat' : 'Not learned yet: needs a day of heating', z.learned_water_offset != null)}
+    ${f.measured_cop ? row('Heating COP', n1(f.measured_cop), "From the unit's meters, last 7 days", true) : row('COP factor', n1(z.learned_cop_eta, 2), !same(z.learned_cop_eta * 100, z.config_cop_eta * 100) ? "From the unit's meters" : weekCop ? `Starting value: the meters' COP ${n1(weekCop, 1)} is beyond what the model allows` : 'Starting value', !same(z.learned_cop_eta * 100, z.config_cop_eta * 100))}
   </tbody></table>`;
+  const cyc = (d.heatpump_diagnostics || {}).cycling;
+  const cycBad = cyc && cyc.verdict === 'short_cycling';
+  const cycling = cyc ? `<div class="gl-h" style="font-size:15px;margin-top:16px">Is it short cycling?</div><div class="gw-verdict ${cycBad ? 'bad' : 'good'}"><div>${cycBad ? 'Yes: the compressor is starting too often or stopping too soon.' : 'No.'}</div><div class="lbl">Last 24 hours: ${Number(cyc.starts) || 0} starts${cyc.median_min != null ? `, typical run ${cyc.median_min} minutes, shortest ${cyc.shortest_min}` : ''}${Number(cyc.short_runs) ? `, ${cyc.short_runs} under 10 minutes` : ''}. Most starts in an hour: ${Number(cyc.max_starts_per_hour) || 0}.</div></div>` : '';
   const allLearned = !same(z.learned_thermal_mass, z.config_thermal_mass) && obs > 0;
   return `<div class="gw-trust">
     <div><div class="gl-h" style="font-size:15px">Can you trust this plan?</div>${verdict}${compare}
-    <details class="gw-built" ${allLearned ? '' : 'open'}><summary>What the plan is built on</summary>${table}</details></div>
+    <details class="gw-built" ${allLearned ? '' : 'open'}><summary>What the plan is built on</summary>${table}</details>${cycling}</div>
   </div>`;
 }
 let zoneRenameBusy = false;

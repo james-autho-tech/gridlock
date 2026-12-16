@@ -119,6 +119,10 @@ THERMAL_HORIZON_STEPS = SLOT_MIN * HORIZON_SLOTS // THERMAL_STEP_MIN
 # coming. The unit's lifetime kWh counters can't give a per-tick figure,
 # so this is thermal output divided by the modelled COP.
 HEATPUMP_POWER_ENTITY = "sensor.gridlock_heatpump_power"
+# A tank run forced by the safety floor: how far above the floor it heats to,
+# and the longest it may take.
+TANK_FLOOR_RISE_C = 10.0
+TANK_FLOOR_MAX_MIN = 60.0
 
 _FULL_POSTCODE = re.compile(r"^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$")
 
@@ -5503,6 +5507,119 @@ class GridLock(hass.Hass):
                 out[key] = round(d_heat / d_elec, 1)
         return out
 
+    def _learn_water_offset(self, zone, state, now, internal_temp, hp):
+        """Adds this tick to the day's heating totals (time switched on, flow
+        setpoint, metered heat) and, once a day, learns from them how far the
+        water really averages above what the setpoint implies
+        (core/flow_control.py learn_water_offset)."""
+        heat = self.get_float_state(zone["heat_counter_entity"], None) if zone.get("heat_counter_entity") else None
+        if heat is None or not zone.get("control_entity"):
+            return
+        today = now.astimezone(self._local_tz()).date().isoformat()
+        days = state.setdefault("flow_days", {})
+        mode = core_cop.mode_of(hp.get("activity"), hp.get("compressor_hz"))
+        last = state.get("flow_last")
+        # The counter steps in whole kWh and lags: a step just after a run
+        # belongs to that run, so credit the last thing the unit heated.
+        run_mode = mode if mode in ("heating", "dhw") else (last or {}).get("run_mode")
+        state["flow_last"] = {"ts": now.isoformat(), "heat": heat, "run_mode": run_mode}
+        if last:
+            try:
+                hours = (now - self._iso(last["ts"])).total_seconds() / 3600.0
+                step = heat - float(last["heat"])
+            except (ValueError, TypeError, KeyError):
+                hours, step = 0.0, 0.0
+            if 0.0 < hours <= 0.5 and 0.0 <= step <= 10.0:
+                day = days.setdefault(today, {"hours": 0.0, "set_h": 0.0, "room_h": 0.0, "heat_kwh": 0.0})
+                if last.get("run_mode") == "heating":
+                    day["heat_kwh"] += step
+                sp = hp.get("flow_setpoint_live")
+                if mode != "dhw" and sp is not None and self.get_state(zone["control_entity"]) == "on":
+                    day["hours"] += hours
+                    day["set_h"] += sp * hours
+                    day["room_h"] += float(internal_temp) * hours
+        for k in sorted(days)[:-10]:
+            days.pop(k, None)
+        if state.get("flow_offset_day") == today:
+            return
+        state["flow_offset_day"] = today
+        rows = [{"heat_kwh": v["heat_kwh"], "hours": v["hours"], "setpoint": v["set_h"] / v["hours"],
+                 "room": v["room_h"] / v["hours"]} for k, v in sorted(days.items()) if k < today and v["hours"] > 0]
+        offset = core_flow.learn_water_offset(rows, zone["emitter_rated_w_at_dt50"], zone["water_dt"])
+        if offset is not None:
+            before = state.get("water_offset")
+            state["water_offset"] = round(offset, 2)
+            self._log_decision("GridWarm: water temperature offset learned",
+                               f"The water averages {offset:.1f}°C above what the setting implies"
+                               + (f" (was {before:.1f})" if before is not None else ""))
+
+    def _water_split(self, zone):
+        """The flow/return split to plan with: water_dt, less what the water
+        really averages above its setpoint (learned). Everything that turns a
+        setpoint into radiator output, or back, takes setpoint - split/2 as
+        the mean water temperature."""
+        offset = self.thermal_learning_state.get(zone["name"], {}).get("water_offset") or 0.0
+        return zone["water_dt"] - 2.0 * offset
+
+    def _measured_cop(self, zone, now):
+        """(COP, scale): the heating COP from the unit's own counters over the
+        last week, and what to multiply the COP model by so the plan's
+        electricity and cost match it. The model itself still weighs one flow
+        temperature against another; (None, 1.0) without a week of meters."""
+        if zone.get("is_tank") or not (zone.get("heat_counter_entity") and zone.get("elec_counter_entity")):
+            return None, 1.0
+        # Only together with the learned water offset: the model's low heat and
+        # low COP roughly cancel in the electricity the battery plan sees, so
+        # correcting one alone would leave it short.
+        if self.thermal_learning_state.get(zone["name"], {}).get("water_offset") is None:
+            return None, 1.0
+        today = now.astimezone(self._local_tz()).date()
+        pooled = core_cop.pooled_mode(self._cop_ledger, "heating", today, self._cop_settings())
+        if not pooled:
+            return None, 1.0
+        cop, flow, outdoor, _ = pooled
+        # Against the setpoints the week was run at, as that's what the plan
+        # prices its slots by; the water itself runs hotter than that.
+        days = [v for k, v in sorted((self.thermal_learning_state.get(zone["name"], {}).get("flow_days")
+                                      or {}).items())[-7:] if v["hours"] > 0]
+        hours = sum(v["hours"] for v in days)
+        setpoint = sum(v["set_h"] for v in days) / hours if hours >= 6.0 else min(flow, zone["flow_max"])
+        model = core_flow.cop_estimate(setpoint, outdoor, zone["cop_eta"])
+        return cop, min(2.5, max(0.5, cop / model))
+
+    def _expected_cycle(self, zone, heat_kwh):
+        """Roughly how the unit will deliver heat_kwh over a day: hours of
+        running at its learned minimum output, and the length of its recent
+        runs. None until both are known, or if it would hardly rest."""
+        min_w = self.thermal_learning_state.get(zone["name"], {}).get("min_output_w")
+        run_min = (getattr(self, "_cycling", None) or {}).get("median_min")
+        if not min_w or not run_min or run_min < 10 or heat_kwh <= 0:
+            return None
+        run_h = min(24.0, heat_kwh * 1000.0 / min_w)
+        if run_h > 20.0:
+            return None
+        return {"run_hours": round(run_h, 1), "runs": max(1, int(round(run_h * 60.0 / run_min))),
+                "run_min": int(run_min)}
+
+    def _check_cycling(self, sessions, now):
+        """Watches for short cycling (core/flow_control.py cycling_stats) and
+        says so once a day if it happens."""
+        ent = next((e for e in sessions if e.endswith("compressor_running")), None)
+        stats = core_flow.cycling_stats(sessions[ent], now) if ent else None
+        self._cycling = stats
+        if not stats or stats["verdict"] != "short_cycling":
+            return
+        learn = self.thermal_learning_state.setdefault("_cycling", {})
+        today = now.astimezone(self._local_tz()).date().isoformat()
+        if learn.get("notified") == today:
+            return
+        learn["notified"] = today
+        self._save_json("thermal_learning_state.json", self.thermal_learning_state)
+        text = (f"{stats['short_runs']} compressor runs under {core_flow.SHORT_RUN_MINUTES:.0f} minutes in the last "
+                f"24 hours, up to {stats['max_starts_per_hour']} starts in an hour.")
+        self._log_decision("GridWarm: heat pump short cycling", text)
+        self._notify("GridLock: heat pump is short cycling", text)
+
     def _update_flow_learning(self, zone, now, internal_temp, external_temp, heating_on, hp):
         """Learns the three numbers dynamic flow control depends on, from
         the heat pump's own live readings while it's heating:
@@ -5530,6 +5647,7 @@ class GridLock(hass.Hass):
             for k in sorted(indoor)[:-10]:
                 indoor.pop(k, None)
             state["last_indoor"] = float(internal_temp)
+            self._learn_water_offset(zone, state, now, internal_temp, hp)
             # Learn the thermal mass (and the free heat) straight away the
             # first time, rather than waiting for tomorrow's daily
             # calibration. Once per start, so a fit that can't settle yet
@@ -6210,6 +6328,8 @@ class GridLock(hass.Hass):
         grid_rates = [(grid_rate_curve or rate_curve)[j] * 100.0 for j in idx]
         params = zone["params"]
         emitter, eta = zone["emitter_rated_w_at_dt50"], zone["cop_eta"]
+        split = self._water_split(zone)
+        measured_cop, cop_scale = self._measured_cop(zone, now)
         # A warm-up (_warmup_check) caps the flow so a thermostat turned up
         # warms the house efficiently instead of flat out.
         fmax = zone.get("flow_max_eff") or zone["flow_max"]
@@ -6219,7 +6339,7 @@ class GridLock(hass.Hass):
         # and pricing heat against 16 over-stated what a flow delivers.
         room = [max(t, internal_temp) for t in tgt]
         low_w = min(max_w, core_flow.emitter_output_w(
-            zone["flow_min"] - zone["water_dt"] / 2.0, internal_temp, emitter))
+            zone["flow_min"] - split / 2.0, internal_temp, emitter))
         cop_low = [core_flow.cop_estimate(zone["flow_min"], e, eta) for e in ext]
         cop_high = [core_flow.cop_estimate(fmax, e, eta) for e in ext]
         # Slots where the tank's run is booked: the unit can't heat the house.
@@ -6231,7 +6351,7 @@ class GridLock(hass.Hass):
             if any(ws < s1 and we > s0 for ws, we in getattr(self, "_dhw_busy", []) or []):
                 blocked.append(i)
         segment_curve = [core_flow.heat_segments(room[i], ext[i], emitter, eta, zone["flow_min"],
-                                                 fmax, zone["water_dt"], 5.0, max_w)
+                                                 fmax, split, 5.0, max_w)
                          for i in range(len(ext))]
         hp = self._hp_live(zone)
         # The plan's first slot is tied (by its smoothing cost) to what's being
@@ -6257,7 +6377,8 @@ class GridLock(hass.Hass):
             # The floor per heating slot is what the radiators shed at the
             # lowest flow, NOT the compressor's minimum output: a compressor
             # that can't turn down below (say) 5.6 kW still delivers a low
-            # average at a low setpoint by running and resting -- forcing
+            # average at a low setpoint by running and resting (that average
+            # is learned: _learn_water_offset) -- forcing
             # 5.6 kW into every slot made the plan chase 37 °C flow.
             min_power_w=min(params.heat_min_power or low_w, low_w) or None, blocked_slots=blocked,
             floor_curve=self._setback_ready_floor(zone, now, tgt, len(ext)),
@@ -6269,8 +6390,13 @@ class GridLock(hass.Hass):
         else:
             required_w = max(0.0, core_flow.steady_state_loss_w(internal_temp, ext[0] if ext else 10.0, params))
         wanted = core_flow.flow_setpoint_for_power(
-            required_w, internal_temp, emitter, zone["water_dt"], zone["flow_min"], fmax, 1.0)
+            required_w, internal_temp, emitter, split, zone["flow_min"], fmax, 1.0)
         ext_now = ext[0] if ext else 10.0
+        # The plan is chosen; its electricity and cost are stated at the COP
+        # the unit's meters show, not the model's.
+        for p in plan or []:
+            p["cop"] *= cop_scale
+            p["cost"] /= cop_scale
         # The whole horizon (48 h) for the battery plan's heat pump load --
         # the published plan below is the dashboard's 24 h view, and
         # handing GridLock only that left its second day with no heating.
@@ -6287,7 +6413,10 @@ class GridLock(hass.Hass):
                 "pricing_mode": pricing_mode,
                 "required_kw": round(required_w / 1000.0, 2),
                 "flow_setpoint_wanted": wanted,
-                "predicted_cop": round(core_flow.cop_estimate(wanted, ext_now, eta), 2),
+                "predicted_cop": round(core_flow.cop_estimate(wanted, ext_now, eta) * cop_scale, 2),
+                "measured_cop": round(measured_cop, 1) if measured_cop else None,
+                "cop_scale": round(cop_scale, 3),
+                "cycle": self._expected_cycle(zone, heat_kwh),
                 "low_flow_kw": round(low_w / 1000.0, 2),
                 "plan_status": status,
                 "plan_heat_kwh_today": round(heat_kwh, 2),
@@ -6302,7 +6431,7 @@ class GridLock(hass.Hass):
                           "hot_water": "yes" if i in blocked else "no",
                           "flow": core_flow.flow_setpoint_for_power(
                               p["heat_kwh"] * 1000.0 / slot_hours, p["temp"], emitter,
-                              zone["water_dt"], zone["flow_min"], fmax, 1.0)
+                              split, zone["flow_min"], fmax, 1.0)
                           if p["heat_kwh"] > 1e-6 else None}
                          for i, p in enumerate(today)]}
 
@@ -6876,6 +7005,12 @@ class GridLock(hass.Hass):
                 # cost figures supersede the on/off simulation's.
                 predicted_kwh_today = flow["plan_elec_kwh_today"]
                 predicted_cost_today = flow["plan_cost_today"]
+                # The comparison is priced at the same COP, or the saving would
+                # be partly the difference between two COP figures.
+                if flow.get("measured_cop"):
+                    same = (zone["params"].heating_cop or flow["measured_cop"]) / flow["measured_cop"]
+                    baseline_kwh_today *= same
+                    baseline_cost_today *= same
         usable_litres = showers = None
         if zone["tank_litres"]:
             usable_litres = core_thermal.usable_hot_water_litres(
@@ -6917,6 +7052,7 @@ class GridLock(hass.Hass):
                 "config_thermal_mass": round(zone["config_thermal_mass_wh_per_c"], 0),
                 "learned_gain_w": round(zone["params"].heat_gain_static or 0.0, 0),
                 "gain_from_meters": self.thermal_learning_state.get(zone["name"], {}).get("gains_from_meters"),
+                "learned_water_offset": self.thermal_learning_state.get(zone["name"], {}).get("water_offset"),
                 "learned_min_output_w": round(zone["params"].heat_min_power or 0.0, 0),
                 "measured_runs": (self.thermal_learning_state.get(zone["name"], {}).get("cop_runs") or [])[-10:],
                 "min_output_learned": "yes" if self.thermal_learning_state.get(zone["name"], {}).get("min_output_w") else "no",
@@ -7503,7 +7639,7 @@ class GridLock(hass.Hass):
             command = need_w > min_w * 0.2 if currently_on else need_w >= min_w * 0.5
             if flow_entity:
                 setpoint = min(zone["flow_fallback"], core_flow.flow_setpoint_for_power(
-                    need_w, target, zone["emitter_rated_w_at_dt50"], zone["water_dt"],
+                    need_w, target, zone["emitter_rated_w_at_dt50"], self._water_split(zone),
                     zone["flow_min"], zone["flow_max"], 1.0))
             flow_reason = (f"no room reading — weather compensation only: ~{need_w / 1000.0:.1f} kW to hold "
                            f"{target:.1f}°C at {result['external_temp']:.1f}°C outside")
@@ -7534,6 +7670,8 @@ class GridLock(hass.Hass):
             command = core_thermal.decide_heating_command(
                 result["desired_heating_on"], result["current_temp"],
                 zone["control_safety_min_temp"], off_duration_hours, zone["control_max_off_hours"])
+            if zone.get("dhw"):
+                command = self._tank_floor_run(zone, state, now, result, command)
         # Rota Watch pre-heat (core/rota.py): in the 60 to 90 min before a
         # known block, a small boost so the house goes into the block warm.
         # Within the zone's own limits: never above its flow_max (or a
@@ -7720,6 +7858,32 @@ class GridLock(hass.Hass):
         else:
             reason = "GridWarm plan — heating on"
         self._log_decision(f"GridWarm: {name} {'ON' if command else 'OFF'}", reason)
+
+    def _tank_floor_run(self, zone, state, now, result, command):
+        """A cold tank forced on by the safety floor gets a proper run: until
+        it's TANK_FLOOR_RISE_C above the floor, or TANK_FLOOR_MAX_MIN is up
+        (the stop that doesn't depend on the tank sensor). Without this it
+        was switched off again as soon as the sensor read 1 °C above the
+        floor, minutes after the compressor had started.
+        -> the command"""
+        temp, floor = result.get("current_temp"), zone["control_safety_min_temp"]
+        if temp is None:
+            state["floor_run"] = None
+            return command
+        started = state.get("floor_run")
+        if started is None:
+            if command and temp <= floor and not result["desired_heating_on"]:
+                state["floor_run"] = now.isoformat()
+                return True
+            return command
+        try:
+            minutes = (now - self._iso(started)).total_seconds() / 60.0
+        except (ValueError, TypeError):
+            minutes = TANK_FLOOR_MAX_MIN
+        if temp >= floor + TANK_FLOOR_RISE_C or minutes >= TANK_FLOOR_MAX_MIN:
+            state["floor_run"] = None
+            return command
+        return True
 
     def _publish_thermal_forecast(self, now):
         ui_zones, ui_settings = self._ui_space_heating_zone()
@@ -8073,9 +8237,12 @@ class GridLock(hass.Hass):
             # a one-session "always been this since forever" row would
             # just be noise next to the ones that genuinely did something.
             if len(segs) > 1:
-                sessions[eid] = segs[-20:]
+                sessions[eid] = segs
             if series:
                 temperature_series[eid] = series[-200:]
+        # Before trimming: a short-cycling unit has more sessions than are kept.
+        self._check_cycling(sessions, self.get_now())
+        sessions = {eid: segs[-20:] for eid, segs in sessions.items()}
         # The bulk (sessions alone ran to ~420 KB) goes to a state file the
         # web UI reads directly: as sensor attributes it was pushed to every
         # HA frontend on each update and was over the recorder's 16 KB limit.
@@ -8084,6 +8251,7 @@ class GridLock(hass.Hass):
             "sessions": sessions,
             "temperature_series": temperature_series,
             "watched_entities": entities,
+            "cycling": self._cycling,
             "external_events": self.heatpump_events[-20:]})
         self.set_state("sensor.gridlock_heatpump_diagnostics",
                        state=str(len(self.heatpump_events)),

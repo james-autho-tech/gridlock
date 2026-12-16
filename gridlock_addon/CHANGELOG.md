@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.99.0 - 2026-12-16
+
+### GridWarm
+- Learns how much heat a flow setting really delivers: the water averages above its setting because the pump can't turn down far enough. Replayed over 8 days, the average miss falls from 21 to 3 kWh a day
+- Electricity and cost use the heating COP from the pump's own meters
+- Schedule shows the expected runs and rests, and the hours the pump will really run
+- Trust check allows for the plan letting the house cool or warm
+- Flow limits unchanged: never above the maximum you set
+
+### Short cycling
+- Fixed: a tank at its safety floor was heated for a few minutes, then switched off. It now gets a proper run: 10 °C above the floor, or 60 minutes
+- New check on the GridWarm tab: starts, typical and shortest run over 24 hours
+- Alert, at most once a day: 3 or more runs under 10 minutes, or 4 starts in an hour
+
 ## 3.98.6 - 2026-12-14
 
 ### Overview
