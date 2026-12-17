@@ -565,6 +565,43 @@ def decide_flow_command(required_w, currently_on, min_power_w, prev_setpoint, ne
     return heating_on, setpoint
 
 
+# A run carries on until the house is this far above target, then rests until
+# it's back at target: hours of running, then hours of rest.
+STEADY_BAND_C = 0.5
+# The setpoint is kept this far below the water. The unit stops when its water
+# gets about 9 °C above the setpoint, and speeds its compressor up when the
+# water is below it: in between it runs on at its lowest speed.
+RIDE_BELOW_WATER_C = 4.0
+# The hottest the water may get, and how far above the setpoint it can be then.
+MAX_WATER_C = 50.0
+STOP_ABOVE_SETPOINT_C = 9.0
+
+
+def steady_water_temp(min_output_w, room, rated_w_at_dt50, water_dt=5.0):
+    """The flow temperature at which the radiators give off exactly what the
+    unit makes at its lowest output: what it can run on at for hours."""
+    return mean_water_temp_for(min_output_w, room, rated_w_at_dt50) + water_dt / 2.0
+
+
+def steady_phase(phase, room, target):
+    """"run" from the moment the house is below target until it's
+    STEADY_BAND_C above, then "rest" until it's below again."""
+    if room < target:
+        return "run"
+    if room >= target + STEADY_BAND_C:
+        return "rest"
+    return phase if phase in ("run", "rest") else "rest"
+
+
+def ride_setpoint(wanted, water_temp):
+    """The lowest setpoint that keeps a run going: the plan's own, or just
+    under the water once that has climbed past it."""
+    if water_temp is None:
+        return wanted
+    ride = min(math.floor(water_temp - RIDE_BELOW_WATER_C), MAX_WATER_C - STOP_ABOVE_SETPOINT_C)
+    return max(wanted, ride)
+
+
 def recovery_cap(state, temp, floor, *, flow_max, cap=32.0, safety_min_temp=None):
     """Gentle recovery: while the house is below the bottom of its comfort
     band the plan would otherwise push the flow up to flow_max to get back

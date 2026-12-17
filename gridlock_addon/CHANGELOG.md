@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.99.1 - 2026-12-17
+
+### GridWarm
+- Long, steady runs: the compressor stays at its lowest speed for hours instead of stopping every hour or two
+- The flow starts at the lowest setting and follows 4 °C under the water as it warms, so the pump neither speeds up nor shuts off. Water never above 50 °C
+- Runs from the moment the house is below target until it is 0.5 °C above, then rests
+- Works out the water temperature your radiators can hold at the pump's lowest output
+- Fixed: with the house below target the plan asked for 1 °C less flow than allowed
+- Safety stop: after 24 hours without the house getting warmer, back to the plan
+
 ## 3.99.0 - 2026-12-16
 
 ### GridWarm

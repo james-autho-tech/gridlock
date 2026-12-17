@@ -123,6 +123,8 @@ HEATPUMP_POWER_ENTITY = "sensor.gridlock_heatpump_power"
 # and the longest it may take.
 TANK_FLOOR_RISE_C = 10.0
 TANK_FLOOR_MAX_MIN = 60.0
+# Longest the flow is held up for a cold house that isn't getting warmer.
+STEADY_MAX_HOURS = 24.0
 
 _FULL_POSTCODE = re.compile(r"^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$")
 
@@ -5587,6 +5589,24 @@ class GridLock(hass.Hass):
         model = core_flow.cop_estimate(setpoint, outdoor, zone["cop_eta"])
         return cop, min(2.5, max(0.5, cop / model))
 
+    def _steady_run(self, zone, now, room, target):
+        """Where the house is in its run and rest (core_flow.steady_phase), with
+        a stop that doesn't depend on the room sensor: STEADY_MAX_HOURS of
+        running without the house reading any warmer and the plan takes over
+        until it's at target (a stuck thermometer, or a window left open).
+        -> "run", "rest", or None for the plan."""
+        learn = self.thermal_learning_state.setdefault(zone["name"], {})
+        st = learn.get("steady") or {}
+        phase = core_flow.steady_phase(st.get("phase"), room, target)
+        if phase != "run" or st.get("phase") != "run" or room >= st.get("temp", room) + 0.3:
+            st = {"phase": phase, "since": now.isoformat(), "temp": room}
+        learn["steady"] = st
+        try:
+            hours = (now - self._iso(st["since"])).total_seconds() / 3600.0
+        except (ValueError, TypeError, KeyError):
+            hours = 0.0
+        return None if phase == "run" and hours >= STEADY_MAX_HOURS else phase
+
     def _expected_cycle(self, zone, heat_kwh):
         """Roughly how the unit will deliver heat_kwh over a day: hours of
         running at its learned minimum output, and the length of its recent
@@ -6337,7 +6357,9 @@ class GridLock(hass.Hass):
         # Radiator output depends on the room as it is: during the night
         # setback the target drops to 16°C while the room stays near 19-20,
         # and pricing heat against 16 over-stated what a flow delivers.
-        room = [max(t, internal_temp) for t in tgt]
+        # And while the house is below target, at the target a flow looks
+        # weaker than it is: the plan then asked for 1 °C less than allowed.
+        room = [internal_temp] * len(tgt)
         low_w = min(max_w, core_flow.emitter_output_w(
             zone["flow_min"] - split / 2.0, internal_temp, emitter))
         cop_low = [core_flow.cop_estimate(zone["flow_min"], e, eta) for e in ext]
@@ -6391,6 +6413,15 @@ class GridLock(hass.Hass):
             required_w = max(0.0, core_flow.steady_state_loss_w(internal_temp, ext[0] if ext else 10.0, params))
         wanted = core_flow.flow_setpoint_for_power(
             required_w, internal_temp, emitter, split, zone["flow_min"], fmax, 1.0)
+        # Long runs at the unit's lowest speed, only once that speed is known,
+        # and only while the next day needs heating at all.
+        steady = None
+        # A slot booked for hot water stays the tank's.
+        if (tgt and 0 not in blocked and zone.get("mode_entity") and self.thermal_learning_state.get(zone["name"], {}).get("min_output_w")
+                and sum(p["heat_kwh"] for p in (plan or [])[:48]) > 1.0):
+            steady = self._steady_run(zone, now, internal_temp, max(tgt))
+            if steady == "run" and (hp.get("compressor_hz") or 0) > 5 and self._thermal_heating_on(zone):
+                wanted = core_flow.ride_setpoint(wanted, hp.get("flow_temp"))
         ext_now = ext[0] if ext else 10.0
         # The plan is chosen; its electricity and cost are stated at the COP
         # the unit's meters show, not the model's.
@@ -6416,6 +6447,10 @@ class GridLock(hass.Hass):
                 "predicted_cop": round(core_flow.cop_estimate(wanted, ext_now, eta) * cop_scale, 2),
                 "measured_cop": round(measured_cop, 1) if measured_cop else None,
                 "cop_scale": round(cop_scale, 3),
+                "steady": steady,
+                "steady_water_c": round(core_flow.steady_water_temp(
+                    params.heat_min_power, internal_temp, emitter, zone["water_dt"]), 1)
+                if params.heat_min_power else None,
                 "cycle": self._expected_cycle(zone, heat_kwh),
                 "low_flow_kw": round(low_w / 1000.0, 2),
                 "plan_status": status,
@@ -7655,6 +7690,8 @@ class GridLock(hass.Hass):
             command, setpoint = core_flow.decide_flow_command(
                 flow["required_w"], currently_on, floor_w,
                 state.get("flow_setpoint"), flow["flow_setpoint_wanted"], zone["flow_max_step"])
+            if flow.get("steady"):
+                command = flow["steady"] == "run"
             # Same two safety overrides as on/off control, layered on top.
             forced = core_thermal.decide_heating_command(
                 command, result["current_temp"], zone["control_safety_min_temp"],
@@ -7691,7 +7728,9 @@ class GridLock(hass.Hass):
                 command = True
                 preheating = True
                 when = rota["start"].astimezone(self._local_tz()).strftime("%H:%M")
-                if flow_entity:
+                # A steady run is already heating the house: lowering its
+                # flow here would end it.
+                if flow_entity and (flow or {}).get("steady") != "run":
                     fmax = zone.get("flow_max_eff") or zone["flow_max"]
                     gentle = float((zone.get("recovery") or {}).get("flow_cap") or fmax)
                     want = min(fmax, max(setpoint or zone["flow_min"], min(fmax, gentle)))

@@ -357,3 +357,20 @@ def test_cycling_verdict():
     assert f.cycling_stats(_sessions(t, [(5, 60)] * 3), t)["verdict"] == "short_cycling"
     assert f.cycling_stats(_sessions(t, [(11, 3)] * 5), t)["verdict"] == "short_cycling"
     assert f.cycling_stats([], t) is None
+
+
+def test_steady_runs_for_hours_then_rests():
+    from core import flow_control as f
+    assert 36 < f.steady_water_temp(5959, 20.0, 26699) < 40
+    assert [f.steady_phase(p, r, 20.0) for p, r in
+            [(None, 19.9), ("run", 20.4), ("run", 20.5), ("rest", 20.1), ("rest", 19.9)]] == \
+        ["run", "run", "rest", "rest", "run"]
+
+
+def test_the_setpoint_follows_under_the_water():
+    from core import flow_control as f
+    assert f.ride_setpoint(27, 25) == 27      # starting: the plan's, the lowest
+    assert f.ride_setpoint(27, 37) == 33      # where 27 would have stopped it
+    assert f.ride_setpoint(27, 60) == 41      # water never past 50
+    for water in range(31, 51):               # always below the water, never 9 below it
+        assert 0 < water - f.ride_setpoint(27, water) < f.STOP_ABOVE_SETPOINT_C + 0.1

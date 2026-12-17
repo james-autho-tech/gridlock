@@ -1576,7 +1576,7 @@ def test_the_learned_water_offset_raises_planned_heat_not_the_flow_limit(engine)
     before = plan()
     g.thermal_learning_state["House"]["water_offset"] = 2.2
     after = plan()
-    assert after["plan_heat_kwh_today"] > before["plan_heat_kwh_today"] * 1.2
+    assert after["plan_heat_kwh_today"] > before["plan_heat_kwh_today"] * 1.1
     assert all(p["flow"] is None or p["flow"] <= 28 for p in after["plan"])
 
 
@@ -1607,3 +1607,44 @@ def test_short_cycling_is_reported_once_a_day(engine):
     for _i in range(2):
         g._check_cycling({"binary_sensor.x_compressor_running": rows}, t)
     assert sent == ["GridLock: heat pump is short cycling"]
+
+
+def test_a_steady_run_gives_up_if_the_house_never_warms(engine):
+    from datetime import timedelta
+    g, _ = engine
+    zone, t = {"name": "House"}, g.get_now()
+    at = lambda h, room: g._steady_run(zone, t + timedelta(hours=h), room, 20.0)  # noqa: E731
+    assert at(0, 18.6) == "run" and at(20, 19.0) == "run"    # warming: the clock restarts
+    assert at(43, 19.0) == "run" and at(45, 19.0) is None    # 24 h stuck: the plan's turn
+    assert at(46, 20.5) == "rest" and at(50, 20.2) == "rest" and at(60, 19.9) == "run"
+
+
+def test_a_steady_run_holds_the_setpoint_under_the_water(engine):
+    g, _ = engine
+    _seed_house(g, room_temp="14.0")
+    g.thermal_learning_state["House"] = {"min_output_w": 5959.0}
+    for k, v in {"active_state": "Heating", "compressor_operating_frequency": "29",
+                 "total_water_outlet_temperature_t1": "48.0"}.items():
+        g.states["sensor.loft_heatpump_controller_" + k]["state"] = v
+    g._publish_thermal_forecast(g.get_now())
+    house = next(z for z in g.published["sensor.gridlock_gridwarm"]["attributes"]["zones"] if z["name"] == "House")
+    assert house["flow"]["steady"] == "run"
+    assert house["flow"]["flow_setpoint_wanted"] >= 41
+    assert house["control"]["commanded"] is True
+
+
+def test_a_steady_run_leaves_hot_water_slots_to_the_tank(engine):
+    from datetime import timedelta
+    g, _ = engine
+    _seed_house(g, room_temp="14.0")
+    g.thermal_learning_state["House"] = {"min_output_w": 5959.0}
+    now = g.get_now()
+    g._publish_thermal_forecast(now)
+    zone = next(z for z in g._ui_space_heating_zone()[0] if z["name"] == "House")
+    n = 48 * 12
+    def steady():
+        return g._plan_flow(zone, now, 14.0, [4.0] * n, [15.0] * n, [0.1] * n)["steady"]
+    g._dhw_busy = []
+    assert steady() == "run"
+    g._dhw_busy = [(now, now + timedelta(hours=1))]
+    assert steady() is None
