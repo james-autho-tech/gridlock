@@ -374,3 +374,18 @@ def test_the_setpoint_follows_under_the_water():
     assert f.ride_setpoint(27, 60) == 41      # water never past 50
     for water in range(31, 51):               # always below the water, never 9 below it
         assert 0 < water - f.ride_setpoint(27, water) < f.STOP_ABOVE_SETPOINT_C + 0.1
+
+
+def test_the_steady_plan_runs_at_the_lowest_output_then_rests():
+    from core import flow_control as f
+    from core.thermal import ThermalParams
+    p = ThermalParams(heat_loss_degrees=0.0078, heat_loss_watts=170.0, heat_gain_static=637.0,
+                      thermal_mass_wh_per_c=35561.0)
+    plan = f.steady_plan(19.9, None, 20.0, [8.0] * 96, [20.0] * 96, p, 5526.0, [6.0] * 96, blocked_slots=[2, 3])
+    on = [r["heat_kwh"] > 0 for r in plan]
+    assert on[:5] == [True, True, False, False, True]                   # the tank's slots stay the tank's
+    assert {round(r["heat_kwh"], 3) for r in plan} == {0.0, 2.763}      # only ever the lowest speed
+    runs = "".join("x" if v else "." for v in on[4:]).replace(".", " ").split()
+    assert max(map(len, runs)) >= 8 and len(runs) <= 4                  # hours each, a few over two days
+    assert all(19.8 < r["temp"] < 20.7 for r in plan)
+    assert abs(plan[0]["cost"] - 2.763 / 6.0 * 0.20) < 1e-3

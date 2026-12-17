@@ -5531,7 +5531,10 @@ class GridLock(hass.Hass):
                 step = heat - float(last["heat"])
             except (ValueError, TypeError, KeyError):
                 hours, step = 0.0, 0.0
-            if 0.0 < hours <= 0.5 and 0.0 <= step <= 10.0:
+            # In a steady run the setpoint follows the water, so the gap between
+            # the two says nothing about what a setting delivers.
+            steady = (state.get("steady") or {}).get("phase") == "run"
+            if 0.0 < hours <= 0.5 and 0.0 <= step <= 10.0 and not steady:
                 day = days.setdefault(today, {"hours": 0.0, "set_h": 0.0, "room_h": 0.0, "heat_kwh": 0.0})
                 if last.get("run_mode") == "heating":
                     day["heat_kwh"] += step
@@ -5588,6 +5591,18 @@ class GridLock(hass.Hass):
         setpoint = sum(v["set_h"] for v in days) / hours if hours >= 6.0 else min(flow, zone["flow_max"])
         model = core_flow.cop_estimate(setpoint, outdoor, zone["cop_eta"])
         return cop, min(2.5, max(0.5, cop / model))
+
+    def _cop_scale_at_water(self, zone, now):
+        """What to multiply the COP model by at the water's real temperature
+        (a steady plan's) to match the last week's meters. 1.0 without them."""
+        if not (zone.get("heat_counter_entity") and zone.get("elec_counter_entity")):
+            return 1.0
+        today = now.astimezone(self._local_tz()).date()
+        pooled = core_cop.pooled_mode(self._cop_ledger, "heating", today, self._cop_settings())
+        if not pooled:
+            return 1.0
+        cop, flow, outdoor, _ = pooled
+        return min(2.5, max(0.5, cop / core_flow.cop_estimate(flow, outdoor, zone["cop_eta"])))
 
     def _steady_run(self, zone, now, room, target):
         """Where the house is in its run and rest (core_flow.steady_phase), with
@@ -6415,19 +6430,49 @@ class GridLock(hass.Hass):
             required_w, internal_temp, emitter, split, zone["flow_min"], fmax, 1.0)
         # Long runs at the unit's lowest speed, only once that speed is known,
         # and only while the next day needs heating at all.
-        steady = None
-        # A slot booked for hot water stays the tank's.
-        if (tgt and 0 not in blocked and zone.get("mode_entity") and self.thermal_learning_state.get(zone["name"], {}).get("min_output_w")
+        steady, steady_plan = None, None
+        # What a run delivers: the unit's lowest output, or what the house loses
+        # over the next day when it's too cold for that to hold the target.
+        run_w, day_need_w = params.heat_min_power or 0.0, 0.0
+        if tgt and run_w:
+            day = ext[:int(24 / slot_hours)]
+            day_need_w = core_flow.steady_state_loss_w(max(tgt), sum(day) / len(day), params)
+            run_w = min(max_w, max(run_w, day_need_w))
+        water_c = core_flow.steady_water_temp(run_w, internal_temp, emitter, zone["water_dt"]) if run_w else None
+        learn = self.thermal_learning_state.get(zone["name"], {})
+        if (tgt and zone.get("mode_entity") and learn.get("min_output_w")
                 and sum(p["heat_kwh"] for p in (plan or [])[:48]) > 1.0):
-            steady = self._steady_run(zone, now, internal_temp, max(tgt))
-            if steady == "run" and (hp.get("compressor_hz") or 0) > 5 and self._thermal_heating_on(zone):
-                wanted = core_flow.ride_setpoint(wanted, hp.get("flow_temp"))
+            # A slot booked for hot water stays the tank's.
+            if 0 not in blocked:
+                steady = self._steady_run(zone, now, internal_temp, max(tgt))
+            if steady or 0 in blocked:
+                water_scale = self._cop_scale_at_water(zone, now)
+                steady_plan = core_flow.steady_plan(
+                    internal_temp, steady or (learn.get("steady") or {}).get("phase"), max(tgt), ext, rates, params,
+                    run_w, [core_flow.cop_estimate(water_c, e, eta) * water_scale for e in ext],
+                    slot_hours, blocked, gain_curve)
+            if steady == "run":
+                running = (hp.get("compressor_hz") or 0) > 5 and self._thermal_heating_on(zone)
+                if day_need_w > params.heat_min_power:
+                    # Very cold: the steady temperature that covers the loss, no hotter.
+                    wanted = min(zone["flow_max"], math.ceil(water_c))
+                elif running:
+                    # The lowest setting that keeps it going.
+                    wanted = zone["flow_min"]
+                else:
+                    # Never start hotter than where the run will settle.
+                    wanted = max(zone["flow_min"], min(wanted, math.floor(water_c - core_flow.RIDE_BELOW_WATER_C)))
+                if running:
+                    wanted = core_flow.ride_setpoint(wanted, hp.get("flow_temp"))
         ext_now = ext[0] if ext else 10.0
         # The plan is chosen; its electricity and cost are stated at the COP
         # the unit's meters show, not the model's.
         for p in plan or []:
             p["cop"] *= cop_scale
             p["cost"] /= cop_scale
+        if steady_plan:
+            plan = steady_plan
+            required_w = plan[0]["heat_kwh"] * 1000.0 / slot_hours
         # The whole horizon (48 h) for the battery plan's heat pump load --
         # the published plan below is the dashboard's 24 h view, and
         # handing GridLock only that left its second day with no heating.
@@ -6444,14 +6489,14 @@ class GridLock(hass.Hass):
                 "pricing_mode": pricing_mode,
                 "required_kw": round(required_w / 1000.0, 2),
                 "flow_setpoint_wanted": wanted,
-                "predicted_cop": round(core_flow.cop_estimate(wanted, ext_now, eta) * cop_scale, 2),
+                "predicted_cop": round(plan[0]["cop"] if steady_plan else
+                                       core_flow.cop_estimate(wanted, ext_now, eta) * cop_scale, 2),
                 "measured_cop": round(measured_cop, 1) if measured_cop else None,
                 "cop_scale": round(cop_scale, 3),
                 "steady": steady,
-                "steady_water_c": round(core_flow.steady_water_temp(
-                    params.heat_min_power, internal_temp, emitter, zone["water_dt"]), 1)
-                if params.heat_min_power else None,
-                "cycle": self._expected_cycle(zone, heat_kwh),
+                "steady_water_c": round(water_c, 1) if water_c is not None else None,
+                # A steady plan already shows its runs and rests.
+                "cycle": None if steady_plan else self._expected_cycle(zone, heat_kwh),
                 "low_flow_kw": round(low_w / 1000.0, 2),
                 "plan_status": status,
                 "plan_heat_kwh_today": round(heat_kwh, 2),
@@ -6464,10 +6509,10 @@ class GridLock(hass.Hass):
                           "cop": round(p["cop"], 2),
                           "solar_gain_w": round(gain_curve[i], 0) if i < len(gain_curve) else 0.0,
                           "hot_water": "yes" if i in blocked else "no",
-                          "flow": core_flow.flow_setpoint_for_power(
+                          "flow": None if p["heat_kwh"] <= 1e-6 else round(water_c) if steady_plan
+                          else core_flow.flow_setpoint_for_power(
                               p["heat_kwh"] * 1000.0 / slot_hours, p["temp"], emitter,
-                              split, zone["flow_min"], fmax, 1.0)
-                          if p["heat_kwh"] > 1e-6 else None}
+                              split, zone["flow_min"], fmax, 1.0)}
                          for i, p in enumerate(today)]}
 
     def _thermal_internal_temp(self, zone):

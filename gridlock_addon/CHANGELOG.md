@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.99.2 - 2026-12-17
+
+### GridWarm
+- The schedule, cost and battery plan now use the steady run itself (lowest speed, then rest). They used the old low-flow plan, which left the battery expecting too little heating
+- While running, the setting is always the lowest that keeps the pump going
+- Too cold for the lowest speed to hold the house: the setting becomes the one steady temperature that covers the heat loss, up to your highest flow
+- Fixed: the learned water offset no longer counts steady runs, where the setting follows the water
+
 ## 3.99.1 - 2026-12-17
 
 ### GridWarm

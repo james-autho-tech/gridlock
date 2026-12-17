@@ -593,6 +593,27 @@ def steady_phase(phase, room, target):
     return phase if phase in ("run", "rest") else "rest"
 
 
+def steady_plan(temp0, phase, target, external_curve, rate_curve, params, min_output_w, cop_curve,
+                slot_hours=0.5, blocked_slots=None, gain_curve_w=None):
+    """What steady running will do, slot by slot: the unit at its lowest
+    output while the phase is "run", nothing in a rest or a slot the tank has
+    booked. Same rows as plan_heating, so the battery plan and the dashboard
+    show what the heat pump will do, not what the flow limit would allow."""
+    mass = max(params.thermal_mass_wh_per_c, 1.0)
+    blocked = set(blocked_slots or [])
+    out, temp = [], temp0
+    for i, ext in enumerate(external_curve):
+        phase = steady_phase(phase, temp, target)
+        heat_w = min_output_w if phase == "run" and i not in blocked else 0.0
+        gain_w = gain_curve_w[i] if gain_curve_w and i < len(gain_curve_w) else 0.0
+        loss_w = steady_state_loss_w(temp, ext, params) - gain_w
+        temp += (heat_w - loss_w) * slot_hours / mass
+        kwh = heat_w * slot_hours / 1000.0
+        out.append({"heat_kwh": kwh, "temp": temp, "price": rate_curve[i], "cop": cop_curve[i],
+                    "cost": kwh / max(cop_curve[i], 0.1) * rate_curve[i] / 100.0})
+    return out
+
+
 def ride_setpoint(wanted, water_temp):
     """The lowest setpoint that keeps a run going: the plan's own, or just
     under the water once that has climbed past it."""

@@ -1067,10 +1067,10 @@ def test_a_high_compressor_minimum_does_not_push_the_flow_up(engine):
     g._publish_thermal_forecast(g.get_now())
     house = {z["name"]: z for z in g.published["sensor.gridlock_gridwarm"]["attributes"]["zones"]}["House"]
     assert house["learned_min_output_w"] == 5605.0
+    # The setting starts low; the plan's flow is the water a steady run settles at.
+    assert house["flow"]["flow_setpoint_wanted"] <= 30.0
     flows = [p["flow"] for p in house["flow"]["plan"] if p.get("flow")]
-    # (The first slot or two may catch up a cold start.) Steady heating is low and slow.
-    steady = flows[2:]
-    assert steady and max(steady) <= 30.0, flows
+    assert flows and max(flows) <= 40.0, flows
 
 
 def test_a_planned_zone_heats_to_the_set_target_not_a_nudged_one(engine):
@@ -1648,3 +1648,52 @@ def test_a_steady_run_leaves_hot_water_slots_to_the_tank(engine):
     assert steady() == "run"
     g._dhw_busy = [(now, now + timedelta(hours=1))]
     assert steady() is None
+
+
+def test_the_battery_plan_gets_the_steady_run(engine):
+    g, _ = engine
+    _seed_house(g, room_temp="14.0")
+    g.thermal_learning_state["House"] = {"min_output_w": 5959.0}
+    g._publish_thermal_forecast(g.get_now())
+    house = next(z for z in g.published["sensor.gridlock_gridwarm"]["attributes"]["zones"] if z["name"] == "House")
+    flow = house["flow"]
+    assert flow["cycle"] is None
+    assert all(abs(p["heat_kwh"] - flow["required_kw"] / 2) < 0.01 for p in flow["plan"] if p["heat_kwh"] > 0.001)
+    assert [k for _, k, _ in g._flow_plan_full["House"]][:3] == [pytest.approx(flow["required_kw"] / 2, abs=0.01)] * 3
+
+
+def test_a_steady_run_teaches_no_water_offset(engine):
+    from datetime import timedelta
+    g, _ = engine
+    _seed_house(g)
+    zone = next(z for z in g._ui_space_heating_zone()[0] if z["name"] == "House")
+    g.states[zone["heat_counter_entity"]] = {"state": "100", "attributes": {}}
+    hp = {"activity": "Heating", "compressor_hz": 29.0, "flow_setpoint_live": 34.0}
+    now = g.get_now()
+    for phase, seen in (("run", False), ("rest", True)):
+        state = {"steady": {"phase": phase}}
+        for i in range(3):
+            g._learn_water_offset(zone, state, now + timedelta(minutes=5 * i), 19.0, hp)
+        assert bool(state["flow_days"]) is seen
+
+
+def test_a_steady_run_goes_hotter_only_when_the_lowest_speed_cannot_hold_the_house(engine):
+    g, _ = engine
+    _seed_house(g)
+    g._dhw_busy = []
+    g.thermal_learning_state["House"] = {"min_output_w": 5500.0, "emitter_w_at_dt50": 26700.0,
+                                         "heat_loss_degrees": 0.0078, "thermal_mass_wh_per_c": 35561.0}
+    for k, v in {"active_state": "Heating", "compressor_operating_frequency": "29",
+                 "total_water_outlet_temperature_t1": "30.0"}.items():
+        g.states["sensor.loft_heatpump_controller_" + k]["state"] = v
+    zone = next(z for z in g._ui_space_heating_zone()[0] if z["name"] == "House")
+    zone["flow_max"] = 50.0
+    n = 48 * 12
+
+    def at(outside):
+        return g._plan_flow(zone, g.get_now(), 19.0, [outside] * n, [20.0] * n, [0.1] * n)
+    mild, cold = at(8.0), at(-8.0)
+    assert mild["steady"] == cold["steady"] == "run"
+    assert mild["flow_setpoint_wanted"] == 26.0            # just under its 30 °C water
+    assert 36 < cold["flow_setpoint_wanted"] <= 45
+    assert mild["required_w"] == 5500.0 < cold["required_w"]

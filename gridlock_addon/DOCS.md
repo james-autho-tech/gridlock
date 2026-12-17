@@ -501,6 +501,18 @@ controller should:
   COP) lets the room drift anywhere inside the band to catch the warmest
   hours; leaving the band is always penalised heavily, which is what
   keeps the house heated.
+- **Steady runs.** Once the unit's lowest output is learned, the heating
+  runs at that speed for hours: from the moment the house is below target
+  until it is 0.5°C above, then it rests. It starts low
+  and then keeps the setpoint 4°C under the water, because the unit shuts
+  off when its water gets about 9°C above the setpoint. That can take the
+  setpoint above "Highest flow °C"; the water never goes past 50°C. When the
+  lowest speed can't cover the next day's heat loss, the setpoint is the one
+  steady temperature that does, up to "Highest flow °C". Runs carry on
+  through a night setback. Hot water slots, a power cut and the
+  safety floor still come first, and 24 hours of running without the house
+  getting warmer hands back to the plan. The schedule and the battery plan
+  show these runs and rests.
 - **Learn.** From the unit's own readings while heating: the radiator
   rating from measured thermal output vs mean water temperature above the
   room, the COP factor (fraction of Carnot) from the live COP sensor, and
