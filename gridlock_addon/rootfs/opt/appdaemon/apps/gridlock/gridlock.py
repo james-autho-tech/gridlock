@@ -6467,7 +6467,9 @@ class GridLock(hass.Hass):
                     # Never start hotter than where the run will settle.
                     wanted = max(zone["flow_min"], min(wanted, math.floor(water_c - core_flow.RIDE_BELOW_WATER_C)))
                 if running:
-                    wanted = core_flow.ride_setpoint(wanted, hp.get("flow_temp"))
+                    slowest = learn.get("min_hz")
+                    fast = bool(slowest) and hp["compressor_hz"] > slowest + 3 and day_need_w <= params.heat_min_power
+                    wanted = core_flow.ride_setpoint(wanted, hp.get("flow_temp"), fast)
         ext_now = ext[0] if ext else 10.0
         # The plan is chosen; its electricity and cost are stated at the COP
         # the unit's meters show, not the model's.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.100.1 - 2026-12-17
+
+### GridWarm
+- Fixed: after one of the pump's own 5 minute bursts it could stay at a faster speed for hours. The setting no longer chases the water through a burst
+- The setting stays 5 °C under the water (was 4), and 7 °C while the pump is above its lowest speed, to bring it back down
+
 ## 3.100.0 - 2026-12-17
 
 ### GridWarm

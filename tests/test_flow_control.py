@@ -370,7 +370,7 @@ def test_steady_runs_for_hours_then_rests():
 def test_the_setpoint_follows_under_the_water():
     from core import flow_control as f
     assert f.ride_setpoint(27, 25) == 27      # starting: the plan's, the lowest
-    assert f.ride_setpoint(27, 37) == 33      # where 27 would have stopped it
+    assert f.ride_setpoint(27, 37) == 32      # where 27 would have stopped it
     assert f.ride_setpoint(27, 60) == 41      # water never past 50
     for water in range(31, 51):               # always below the water, never 9 below it
         assert 0 < water - f.ride_setpoint(27, water) < f.STOP_ABOVE_SETPOINT_C + 0.1
@@ -402,3 +402,10 @@ def test_the_why_figures_add_up():
     assert 5 < w["run_h"] < 8 and 5 < w["rest_h"] < 8
     w = f.steady_facts(20.0, 20.0, -8.0, -8.0, p, 5500.0, 7000.0, 41.0, 0.45)
     assert w["cold"] == "yes" and "run_h" not in w          # no spare heat: it never gets to rest
+
+
+def test_a_burst_does_not_drag_the_setpoint_up():
+    from core import flow_control as f
+    assert f.ride_setpoint(25, 39) == 34
+    assert f.ride_setpoint(25, 42, fast=True) == 35          # the burst: 3 °C hotter, the setpoint hardly moves
+    assert f.ride_setpoint(25, 39, fast=True) == 32          # after it: well back, so the unit slows down

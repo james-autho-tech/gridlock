@@ -1694,6 +1694,6 @@ def test_a_steady_run_goes_hotter_only_when_the_lowest_speed_cannot_hold_the_hou
         return g._plan_flow(zone, g.get_now(), 19.0, [outside] * n, [20.0] * n, [0.1] * n)
     mild, cold = at(8.0), at(-8.0)
     assert mild["steady"] == cold["steady"] == "run"
-    assert mild["flow_setpoint_wanted"] == 26.0            # just under its 30 °C water
+    assert mild["flow_setpoint_wanted"] == 25.0            # just under its 30 °C water
     assert 36 < cold["flow_setpoint_wanted"] <= 45
     assert mild["required_w"] == 5500.0 < cold["required_w"]

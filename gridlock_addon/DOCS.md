@@ -504,7 +504,8 @@ controller should:
 - **Steady runs.** Once the unit's lowest output is learned, the heating
   runs at that speed for hours: from the moment the house is below target
   until it is 0.5°C above, then it rests. It starts low
-  and then keeps the setpoint 4°C under the water, because the unit shuts
+  and then keeps the setpoint 5°C under the water (7°C while the
+  compressor is above its lowest speed, to slow it down), because the unit shuts
   off when its water gets about 9°C above the setpoint. That can take the
   setpoint above "Highest flow °C"; the water never goes past 50°C. When the
   lowest speed can't cover the next day's heat loss, the setpoint is the one
