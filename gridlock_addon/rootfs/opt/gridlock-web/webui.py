@@ -1249,6 +1249,20 @@ PAGE = r"""<!doctype html>
   .gl-log-row.is-warn { border-radius:0; }
   .gl-legend-dot { border-radius:0; }
   details > summary { min-height:32px; }
+  /* GridWarm: what it's doing and why */
+  .gw-why { margin-top:18px; }
+  .gw-why > p { margin:8px 0 0; max-width:120ch; font-size:15px; line-height:1.5; }
+  .gw-bal { display:flex; height:54px; margin-top:6px; color:var(--bg); font-size:13px; }
+  .gw-bal > div { padding:6px 10px; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .gw-bal .num { font-size:15px; font-weight:500; }
+  .gw-why .lbl { font-size:13px; color:var(--dim); margin-top:16px; }
+  .gw-why details { margin-top:14px; }
+  .gw-why summary { cursor:pointer; color:var(--dim); font-size:14px; }
+  .gw-why dl { display:grid; grid-template-columns:minmax(0,14em) minmax(0,1fr); margin:10px 0 0; border-top:1px solid var(--line); font-size:14px; }
+  .gw-why dt, .gw-why dd { margin:0; padding:9px 0; border-bottom:1px solid var(--line); }
+  .gw-why dt { color:var(--dim); }
+  .gw-next { font-size:15px; color:var(--dim); }
+  @media (max-width:640px) { .gw-why dl { grid-template-columns:1fr; } .gw-why dt { border:0; padding-bottom:0; } .gw-why dd { padding-top:2px; } }
   /* GridWarm schedule + trust panel */
   .gw-sched { margin-top:20px; display:flex; flex-direction:column; gap:18px; }
   .gw-head { font-size:22px; font-weight:500; letter-spacing:-.01em; }
@@ -2173,6 +2187,99 @@ function renderDhwChart(w) {
   }
   return main + usage;
 }
+// What GridWarm is doing with the heat pump and why, in plain words, from the
+// engine's own figures (flow.why). null when it isn't running steadily: the
+// older tiles stand in then.
+let gwWhyOpen = false;
+function gwWhen(t) {
+  const x = new Date(t), days = Math.round((new Date(x).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000);
+  return `${gwHhmm(x)}${days === 1 ? ' tomorrow' : days > 1 ? ` on ${x.toLocaleDateString('en-GB', { weekday: 'long' })}` : ''}`;
+}
+function gwWhy(z, d) {
+  const f = z.flow, w = f && f.why, c = z.control || {}, hp = z.hp || {};
+  if (!w || !f.plan || !f.plan.length) return null;
+  const k = (v) => `${Number(v).toFixed(1)} kW`, deg = (v, dp = 1) => `${Number(v).toFixed(dp)} °C`;
+  const plan = f.plan, slotMs = plan.length > 1 ? new Date(plan[1].x) - new Date(plan[0].x) : 1800000;
+  const endOf = (i) => new Date(plan[i].x).getTime() + slotMs;
+  const hot = (p) => Number(p.heat_kwh) > 0.001;
+  const room = Number(z.current_temp), mass = Number(z.learned_thermal_mass) || 0;
+  // Rounded first, so the figures shown add up.
+  const r1 = (v) => Math.round(Number(v) * 10) / 10;
+  const loss = r1(w.loss_kw), make = r1(w.run_kw), spare = r1(make - loss);
+  const water = Math.round(Number(f.steady_water_c));
+  const doing = hpDoing(z) || {};
+  const atI = plan.findIndex(p => Number(p.temp) >= Number(w.target));
+  const offI = plan.findIndex(p => !hot(p)), onI = plan.findIndex(hot);
+  const r = { water, perHour: 0, reach: room < Number(w.target) ? (atI >= 0 ? `about ${gwWhen(endOf(atI))}` : 'more than a day away') : 'at target now' };
+  const paused = d.gridwarm_control_mode !== 'active' || c.status === 'paused';
+  const running = doing.what === 'heating';
+  if (paused) {
+    r.head = 'GridWarm is not controlling the heating';
+    r.why = `${d.gridwarm_control_mode !== 'active' ? 'It is set to read only' : 'It is paused'}, so the heat pump follows its own settings. The plan below is what GridWarm would do.`;
+    return r;
+  }
+  if (c.status === 'blocked' || c.status === 'rejected') {
+    r.head = 'GridWarm cannot control the heat pump';
+    r.why = c.status === 'blocked' ? 'A setting on the heat pump is overriding it. Use the fix above.' : 'The heat pump undid the last command. GridWarm is sending it again every few minutes.';
+    return r;
+  }
+  if (c.off_grid === 'yes' || c.rota === 'block') {
+    const why = c.off_grid === 'yes' ? 'The power is off' : 'A planned power cut is under way';
+    r.head = c.commanded === true || c.commanded === 'true' ? 'Emergency heat on battery' : 'Heating off to save the battery';
+    r.why = `${why}. The heating only comes on if the house gets dangerously cold.`;
+    return r;
+  }
+  if (c.held_off) {
+    r.head = 'The heat pump is holding itself off';
+    r.why = 'It was asked to run but kept its compressor off for 20 minutes. GridWarm tries again within the hour.';
+    return r;
+  }
+  if (doing.what === 'dhw' || w.phase === 'tank') {
+    r.head = doing.what === 'dhw' ? 'Heating the hot water' : 'Waiting for the hot water run';
+    r.why = `The heat pump heats the tank or the house, not both, and the tank goes first. ${onI >= 0 ? `House heating is planned from about ${gwWhen(plan[onI].x)}.` : 'The house needs no heating in the next 24 hours.'}`;
+    r.perHour = mass ? -loss * 1000 / mass : 0;
+    return r;
+  }
+  const cyc = w.rest_h && w.run_h ? `After that, about ${Math.round(w.rest_h)} hours off, then ${Math.round(w.run_h)} hours on, at ${deg(w.outdoor_day, 0)} outside.` : '';
+  if (w.phase === 'rest') {
+    r.perHour = mass ? -loss * 1000 / mass : 0;
+    r.head = onI >= 0 ? `Resting until about ${gwWhen(plan[onI].x)}` : 'Resting: no heating needed in the next 24 hours';
+    r.why = `The house is ${deg(room)} and the target is ${deg(w.target)}. It is losing ${k(loss)}, less than the ${k(w.lowest_kw)} the pump makes at its lowest speed, so it rests while the house drifts down, then does another long run.`;
+    r.qa = [['When does it start again?', `When the house drops below ${deg(w.target)}.${cyc ? ` ${cyc}` : ''}`],
+      ['Why rest at all?', 'The pump cannot go any slower. Running on would overheat the house.'],
+      ['Why not short bursts?', 'Starting up wastes electricity and wears the compressor. A few long runs do neither.']];
+    return r;
+  }
+  r.perHour = running && mass ? spare * 1000 / mass : 0;
+  const until = offI < 0 ? 'for at least the next 24 hours'
+    : plan[offI].hot_water === 'yes' ? `until the hot water run at ${gwWhen(plan[offI].x)}` : `until about ${gwWhen(plan[offI].x)}`;
+  const cold = w.cold === 'yes';
+  r.head = doing.what === 'defrost' ? 'Defrosting, then back to heating'
+    : running ? `Running slow and steady at about ${water} °C water ${until}` : `Starting a long, slow run at about ${water} °C water`;
+  const balance = spare >= 0.1 ? `so the other ${k(spare)} is slowly warming it` : spare > -0.1 ? 'so it is holding steady' : `so it is ${k(-spare)} short`;
+  const dearer = `cooler water uses less electricity: ${w.hotter_c} °C would use about ${w.hotter_pct}% more for the same heat`;
+  r.why = cold
+    ? `It is too cold for the pump's lowest speed (${k(w.lowest_kw)}) to hold the house, so it runs at one steady ${k(make)} instead. Your house is losing ${k(loss)} right now, ${balance}. ${water} °C is the coolest water that covers it, and ${dearer}.`
+    : `The pump's lowest speed makes ${k(make)}. Your house is losing ${k(loss)}, ${balance}. ${water} °C is the coolest water that lets your radiators give off all ${k(make)}, and ${dearer}.`;
+  if (running) r.bal = { loss, make, spare };
+  const gap = Number(w.target) - room;
+  r.qa = [['Why is it on?', gap > 0.05 ? `The house is ${deg(room)}, ${deg(gap)} below target.` : `A run carries on to ${deg(w.stop_at)}, so the next rest is a long one.`],
+    [`Why ${water} °C water?`, `It is the coolest that lets your radiators give off the ${k(make)} ${cold ? 'the house needs' : 'the pump makes at its lowest speed'}.`],
+    ['Why not cooler?', cold ? 'The house would slowly get colder.' : 'The pump cannot go slower. With cooler water it would shut off and restart.'],
+    ['Why not hotter?', `It would warm up faster, but ${w.hotter_c} °C water uses about ${w.hotter_pct}% more electricity for the same heat.`],
+    ['When does it stop?', `At ${deg(w.stop_at)}.${cyc ? ` ${cyc}` : ''}`],
+    ['What would change this?', `A hot water run, a power cut, or a day colder than about ${w.copes_down_to ?? '-'} °C, when the lowest speed is not enough.`]];
+  return r;
+}
+function renderWhy(w) {
+  const bal = w.bal ? (() => {
+    const { loss, make, spare } = w.bal, n = (v) => Number(v).toFixed(1);
+    const part = (v, bg, t) => v > 0.05 ? `<div style="flex:${v} 1 0;background:${bg}" title="${t}, ${n(v)} kW">${t}<div class="num">${n(v)} kW</div></div>` : '';
+    return `<div class="lbl">${spare >= 0 ? `Where the ${n(make)} kW is going` : `What the house is losing, ${n(loss)} kW`}</div><div class="gw-bal">${part(Math.min(loss, make), 'var(--cyan)', spare >= 0 ? 'Replacing what the house loses' : 'Covered by the heat pump')}${spare >= 0 ? part(spare, 'var(--green)', 'Warming the house') : part(-spare, 'var(--amber)', 'Short')}</div>`;
+  })() : '';
+  const qa = w.qa ? `<details ${gwWhyOpen ? 'open' : ''} ontoggle="gwWhyOpen = this.open"><summary>Why?</summary><dl>${w.qa.map(([q, a]) => `<dt>${esc(q)}</dt><dd>${esc(a)}</dd>`).join('')}</dl></details>` : '';
+  return `<div class="gw-why"><div class="gw-head">${esc(w.head)}</div><p>${esc(w.why)}</p>${bal}${qa}</div>`;
+}
 function renderHouseHero(d) {
   const z = (d.thermal_zones || []).find(x => x.target_editable && !x.dhw);
   if (!z) return '';
@@ -2180,9 +2287,10 @@ function renderHouseHero(d) {
   const hp = z.hp || {};
   const c = z.control || {};
   const n1 = (v, dp = 1, unit = '') => (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) ? '-' : `${Number(v).toFixed(dp)}${unit}`;
+  const why = gwWhy(z, d);
   const roomTile = z.current_temp === null || z.current_temp === undefined
     ? `<div class="gl-tile"><div class="lbl">Room</div><div class="val" style="color:var(--amber);font-size:16px">no reading</div><div class="sub">room sensor unavailable, heating held on at ${n1(c.flow_setpoint, 0, '°C')} flow until it returns</div></div>`
-    : `<div class="gl-tile"><div class="lbl">${z.rooms_averaged ? `House (${Math.round(Number(z.rooms_averaged))} rooms)` : 'Room'}</div><div class="val num">${n1(z.current_temp, 1, '°C')}</div><div class="sub">outside ${n1(z.external_temp, 1, '°C')}${z.reading_from_fallback ? ` · <span style="color:var(--amber)">from fallback sensor (${esc(String(z.reading_from_fallback).split('.').pop())}), primary unavailable</span>` : ''}</div></div>`;
+    : `<div class="gl-tile"><div class="lbl">${z.rooms_averaged ? `House (${Math.round(Number(z.rooms_averaged))} rooms)` : 'Room'}</div><div class="val num">${n1(z.current_temp, 1, '°C')}</div>${why && Math.abs(why.perHour) >= 0.005 ? `<div class="sub">${why.perHour > 0 ? 'warming' : 'cooling'} about ${n1(Math.abs(why.perHour), 2)}°C an hour</div>` : ''}<div class="sub">outside ${n1(z.external_temp, 1, '°C')}${z.reading_from_fallback ? ` · <span style="color:var(--amber)">from fallback sensor (${esc(String(z.reading_from_fallback).split('.').pop())}), primary unavailable</span>` : ''}</div></div>`;
   // Following a room thermostat: show what GridWarm is actually using (that
   // thermostat's setpoint), not the saved fallback.
   const shs = d.space_heating_settings || {};
@@ -2193,7 +2301,7 @@ function renderHouseHero(d) {
                              : Math.abs(savedTarget - liveTarget) > 0.05;
   const nightLine = shs.night_setback_enabled ? `<div class="sub">nights ${n1(shs.night_setback_temp, 1, '°C')} ${esc(shs.night_setback_window || '')}, warm again by the end</div>` : '';
   const followLine = followEnt ? `<div class="sub">set on ${esc(followEnt.split('.').pop().replace(/_/g, ' '))}, its dial or app changes it too</div>` : '';
-  const targetTile = `<div class="gl-tile"><div class="lbl">Target</div><div class="val num"><span class="gl-target-val">${n1(savedTarget, 1, '°C')}</span><span class="gl-stepper"><button title="−0.5 °C" onclick="setZoneTargetTo((pendingTarget ?? ${savedTarget}) - 0.5)">−</button><button title="+0.5 °C" onclick="setZoneTargetTo((pendingTarget ?? ${savedTarget}) + 0.5)">+</button></span></div>${applying ? '<div class="sub" style="color:var(--amber)">applying, GridWarm re-plans within 30 seconds</div>' : ''}${followLine}${nightLine}<div class="sub">may drift ${n1(d.space_heating_settings && d.space_heating_settings.comfort_below, 1)}° below / ${n1(d.space_heating_settings && d.space_heating_settings.comfort_above, 1)}° above for cheaper slots</div></div>`;
+  const targetTile = `<div class="gl-tile"><div class="lbl">Target</div><div class="val num"><span class="gl-target-val">${n1(savedTarget, 1, '°C')}</span><span class="gl-stepper"><button title="−0.5 °C" onclick="setZoneTargetTo((pendingTarget ?? ${savedTarget}) - 0.5)">−</button><button title="+0.5 °C" onclick="setZoneTargetTo((pendingTarget ?? ${savedTarget}) + 0.5)">+</button></span></div>${applying ? '<div class="sub" style="color:var(--amber)">applying, GridWarm re-plans within 30 seconds</div>' : ''}${why ? `<div class="sub">${why.reach}</div><div class="sub">stops at ${n1(f.why.stop_at, 1, '°C')}, restarts below ${n1(f.why.target, 1, '°C')}</div>${followLine}</div>` : `${followLine}${nightLine}<div class="sub">may drift ${n1(d.space_heating_settings && d.space_heating_settings.comfort_below, 1)}° below / ${n1(d.space_heating_settings && d.space_heating_settings.comfort_above, 1)}° above for cheaper slots</div></div>`}`;
   const sched = !!(f && f.plan && f.plan.length);
   const flowTile = c.flow_entity
     ? `<div class="gl-tile"><div class="lbl">Flow setpoint</div><div class="val num">${c.commanded === false ? '<span style="font-size:16px;color:var(--dim)">off</span>' : n1(c.flow_setpoint, 0, '°C')}</div><div class="sub">unit set to ${n1(hp.flow_setpoint_live, 0, '°C')}${sched ? '' : ` · water out ${n1(hp.flow_temp, 0, '°C')} / back ${n1(hp.return_temp, 0, '°C')}`}${f && c.commanded !== false && Math.abs(Number(f.flow_setpoint_wanted) - Number(c.flow_setpoint)) >= 0.5 ? ` · plan wants ${n1(f.flow_setpoint_wanted, 0, '°C')}` : ''}</div></div>`
@@ -2206,6 +2314,10 @@ function renderHouseHero(d) {
   const wk = (z.cop_breakdown || {}).week;
   const hzNow = Number(hp.compressor_hz);
   const hpTileSched = `<div class="gl-tile"><div class="lbl">Compressor</div><div class="val num">${Number.isFinite(hzNow) ? (hzNow > 5 ? n1(hzNow, 0, ' Hz') : 'Off') : n1(hp.thermal_kw, 1, ' kW')}</div><div class="sub">water out ${n1(hp.flow_temp, 0, '°C')} / back ${n1(hp.return_temp, 0, '°C')}${wk ? ` · COP ${n1(wk, 1)} last week` : ''}</div>${fault ? `<div class="sub" style="color:var(--red)">fault ${esc(fault.code)}: ${esc(fault.text)}</div>` : ''}</div>`;
+  const heatingNow = doing && doing.what === 'heating';
+  const waterTile = why ? `<div class="gl-tile"><div class="lbl">Water</div><div class="val num">${n1(hp.flow_temp, 0, '°C')}${heatingNow && Math.abs(Number(hp.flow_temp) - why.water) >= 1.5 ? ` <span style="font-size:14px;color:var(--dim)">heading for ${why.water}°C</span>` : ''}</div><div class="sub">back from the radiators at ${n1(hp.return_temp, 0, '°C')}</div><div class="sub">pump setting ${n1(hp.flow_setpoint_live ?? c.flow_setpoint, 0, '°C')}${heatingNow ? ', follows just under the water' : ''}</div></div>` : '';
+  const lowest = why && hzNow > 5 && f.why.min_hz && hzNow <= Number(f.why.min_hz) + 3;
+  const pumpTile = why ? `<div class="gl-tile"><div class="lbl">Heat pump</div><div class="val num">${lowest ? 'Lowest speed' : hzNow > 5 ? n1(hzNow, 0, ' Hz') : 'Off'}</div>${hzNow > 5 ? `<div class="sub">${lowest ? `${n1(hzNow, 0, ' Hz')}, ` : ''}making ${n1(hp.thermal_kw, 1, ' kW')} of heat now</div>` : ''}${wk ? `<div class="sub">COP ${n1(wk, 1)} last week</div>` : ''}${fault ? `<div class="sub" style="color:var(--red)">fault ${esc(fault.code)}: ${esc(fault.text)}</div>` : ''}</div>` : '';
   const planTile = f
     ? (Number(f.required_kw) < 0.05
         ? (() => {
@@ -2237,7 +2349,8 @@ function renderHouseHero(d) {
       ${sched ? renderHotWaterInline(d) : ''}
     </div>
     ${c.blocked && c.blocked.length ? `<div class="gl-sub" style="color:var(--amber);margin-top:4px">${esc(c.blocked.join(' · '))}</div>` : ''}
-    <div class="gl-hero">${roomTile}${targetTile}${flowTile}${sched ? hpTileSched : hpTile + planTile}</div>
+    ${why ? renderWhy(why) : ''}
+    <div class="gl-hero">${roomTile}${targetTile}${why ? waterTile + pumpTile : flowTile + (sched ? hpTileSched : hpTile + planTile)}</div>
     ${f && f.plan && f.plan.length ? renderHeatSchedule(z, d) + renderPlanTrust(z, d) : learned}`;
 }
 // GridWarm's next 24 hours as a schedule: one line on what it will do, the
@@ -2429,7 +2542,7 @@ function renderHeatSchedule(z, d) {
   const nowLine = `<div class="gw-now" style="left:${at(now)}"></div>`;
   return `
     <div class="gw-sched">
-      <div class="gw-head">${esc(headline)}</div>
+      <div class="${f.why ? 'gw-next' : 'gw-head'}">${esc(headline)}</div>
       ${figures}
       <div class="gw-grid">
         <div></div><div class="gw-split"><span class="lbl" style="left:0">Last 24 hours, what it did</span><span class="lbl" style="left:${at(now)};padding-left:8px">Now, then the plan</span></div>
@@ -5043,7 +5156,7 @@ async function refresh() {
           <div class="gl-h">GridWarm</div>
           ${renderGridwarmModeToggle(d.gridwarm_control_mode)}
         </div>
-        <div class="gl-sub">Runs the heat pump the efficient way: the lowest flow temperature that meets a least-cost plan for the next day, re-planned every 5 minutes from the room, the weather forecast and the tariff. Read only just predicts; Active sends the commands.${d.engine_version ? ` <span style="opacity:.6">engine v${esc(String(d.engine_version))}</span>` : ''}</div>
+        <div class="gl-sub">Runs the heat pump slowly for hours at the coolest water that keeps the house at target, checked every 5 minutes against the room and the weather forecast. Read only just predicts; Active sends the commands.${d.engine_version ? ` <span style="opacity:.6">engine v${esc(String(d.engine_version))}</span>` : ''}</div>
         ${renderHouseHero(d)}
         ${gwHasSchedule(d) ? renderHeatpumpSummary(d) : `${renderHotWaterHero(d)}
         <div class="gl-h" style="margin-top:18px;font-size:13px">All zones</div>

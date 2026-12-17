@@ -6430,7 +6430,7 @@ class GridLock(hass.Hass):
             required_w, internal_temp, emitter, split, zone["flow_min"], fmax, 1.0)
         # Long runs at the unit's lowest speed, only once that speed is known,
         # and only while the next day needs heating at all.
-        steady, steady_plan = None, None
+        steady, steady_plan, why = None, None, None
         # What a run delivers: the unit's lowest output, or what the house loses
         # over the next day when it's too cold for that to hold the target.
         run_w, day_need_w = params.heat_min_power or 0.0, 0.0
@@ -6451,6 +6451,10 @@ class GridLock(hass.Hass):
                     internal_temp, steady or (learn.get("steady") or {}).get("phase"), max(tgt), ext, rates, params,
                     run_w, [core_flow.cop_estimate(water_c, e, eta) * water_scale for e in ext],
                     slot_hours, blocked, gain_curve)
+                why = core_flow.steady_facts(internal_temp, max(tgt), ext[0], sum(day) / len(day), params,
+                                             params.heat_min_power, run_w, water_c, eta, gain_curve[0])
+                why["phase"] = steady or "tank"
+                why["min_hz"] = learn.get("min_hz")
             if steady == "run":
                 running = (hp.get("compressor_hz") or 0) > 5 and self._thermal_heating_on(zone)
                 if day_need_w > params.heat_min_power:
@@ -6494,6 +6498,7 @@ class GridLock(hass.Hass):
                 "measured_cop": round(measured_cop, 1) if measured_cop else None,
                 "cop_scale": round(cop_scale, 3),
                 "steady": steady,
+                "why": why,
                 "steady_water_c": round(water_c, 1) if water_c is not None else None,
                 # A steady plan already shows its runs and rests.
                 "cycle": None if steady_plan else self._expected_cycle(zone, heat_kwh),

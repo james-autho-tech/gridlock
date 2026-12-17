@@ -389,3 +389,16 @@ def test_the_steady_plan_runs_at_the_lowest_output_then_rests():
     assert max(map(len, runs)) >= 8 and len(runs) <= 4                  # hours each, a few over two days
     assert all(19.8 < r["temp"] < 20.7 for r in plan)
     assert abs(plan[0]["cost"] - 2.763 / 6.0 * 0.20) < 1e-3
+
+
+def test_the_why_figures_add_up():
+    from core import flow_control as f
+    from core.thermal import ThermalParams
+    p = ThermalParams(heat_loss_degrees=0.0078, heat_loss_watts=170.0, heat_gain_static=637.0,
+                      thermal_mass_wh_per_c=35561.0)
+    w = f.steady_facts(18.6, 20.0, 8.0, 9.0, p, 5500.0, 5500.0, 36.0, 0.45)
+    assert (w["loss_kw"], w["run_kw"], w["cold"], w["stop_at"]) == (2.47, 5.5, "no", 20.5)
+    assert w["copes_down_to"] == -2 and 15 < w["hotter_pct"] < 30
+    assert 5 < w["run_h"] < 8 and 5 < w["rest_h"] < 8
+    w = f.steady_facts(20.0, 20.0, -8.0, -8.0, p, 5500.0, 7000.0, 41.0, 0.45)
+    assert w["cold"] == "yes" and "run_h" not in w          # no spare heat: it never gets to rest

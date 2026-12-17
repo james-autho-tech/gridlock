@@ -614,6 +614,31 @@ def steady_plan(temp0, phase, target, external_curve, rate_curve, params, min_ou
     return out
 
 
+def steady_facts(room, target, outdoor_now, outdoor_day, params, min_output_w, run_w, water_c, eta,
+                 gain_w=0.0):
+    """The figures behind a steady run, for the dashboard's "why": what the
+    house is losing, what the run makes, how long runs and rests last once the
+    house is at target, how cold the lowest speed can cope with, and what 10 °C
+    hotter water would cost in electricity."""
+    mass = max(params.thermal_mass_wh_per_c, 1.0)
+    hold_w = steady_state_loss_w(target + STEADY_BAND_C / 2.0, outdoor_day, params)
+    per_c = params.heat_loss_degrees * mass
+    out = {"target": round(target, 1), "stop_at": round(target + STEADY_BAND_C, 1),
+           "loss_kw": round(max(0.0, steady_state_loss_w(room, outdoor_now, params) - gain_w) / 1000.0, 2),
+           "lowest_kw": round(min_output_w / 1000.0, 2), "run_kw": round(run_w / 1000.0, 2),
+           "cold": "yes" if run_w > min_output_w else "no", "outdoor_day": round(outdoor_day, 1),
+           "hotter_c": round(water_c + 10.0), "ride_below": RIDE_BELOW_WATER_C,
+           "hotter_pct": round((cop_estimate(water_c, outdoor_now, eta)
+                                / cop_estimate(water_c + 10.0, outdoor_now, eta) - 1.0) * 100.0)}
+    if per_c > 0:
+        out["copes_down_to"] = round(outdoor_day - (min_output_w - steady_state_loss_w(target, outdoor_day, params))
+                                     / per_c)
+    if hold_w > 0 and run_w > hold_w * 1.05:
+        out["rest_h"] = round(STEADY_BAND_C * mass / hold_w, 1)
+        out["run_h"] = round(STEADY_BAND_C * mass / (run_w - hold_w), 1)
+    return out
+
+
 def ride_setpoint(wanted, water_temp):
     """The lowest setpoint that keeps a run going: the plan's own, or just
     under the water once that has climbed past it."""

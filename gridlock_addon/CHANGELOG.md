@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.100.0 - 2026-12-17
+
+### GridWarm
+- Says what it is doing and why: the water temperature it is running at, until when, and the reason
+- New bar: how much of the heat replaces what the house loses, and how much warms it
+- "Why?" opens the detail: why this temperature, why not cooler or hotter, when it stops, what would change it
+- Tiles: water now and where it is heading, how fast the house is warming, when it reaches target. The pump's own setting is now small print
+- Removed from the target tile: the night temperature and drift lines, which no longer apply to steady runs
+
 ## 3.99.2 - 2026-12-17
 
 ### GridWarm
