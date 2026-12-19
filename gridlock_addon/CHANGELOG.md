@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.100.2 - 2026-12-19
+
+### GridWarm
+- Hot water: a run forced by the tank's safety floor now heats to at least 40 °C (stopped at 30 °C before), still ending after 60 minutes at most
+- Removed the 7 °C gap while the pump is above its lowest speed: it never brought the pump back to 29 Hz after a burst
+
 ## 3.100.1 - 2026-12-17
 
 ### GridWarm

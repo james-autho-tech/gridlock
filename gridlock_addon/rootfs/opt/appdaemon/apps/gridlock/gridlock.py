@@ -119,9 +119,11 @@ THERMAL_HORIZON_STEPS = SLOT_MIN * HORIZON_SLOTS // THERMAL_STEP_MIN
 # coming. The unit's lifetime kWh counters can't give a per-tick figure,
 # so this is thermal output divided by the modelled COP.
 HEATPUMP_POWER_ENTITY = "sensor.gridlock_heatpump_power"
-# A tank run forced by the safety floor: how far above the floor it heats to,
-# and the longest it may take.
+# A tank run forced by the safety floor: how far above the floor it heats to
+# (never less than a usable TANK_FLOOR_USABLE_C: 10 above a 20 °C floor was
+# lukewarm, 19-12-2026), and the longest it may take.
 TANK_FLOOR_RISE_C = 10.0
+TANK_FLOOR_USABLE_C = 40.0
 TANK_FLOOR_MAX_MIN = 60.0
 # Longest the flow is held up for a cold house that isn't getting warmer.
 STEADY_MAX_HOURS = 24.0
@@ -6467,9 +6469,7 @@ class GridLock(hass.Hass):
                     # Never start hotter than where the run will settle.
                     wanted = max(zone["flow_min"], min(wanted, math.floor(water_c - core_flow.RIDE_BELOW_WATER_C)))
                 if running:
-                    slowest = learn.get("min_hz")
-                    fast = bool(slowest) and hp["compressor_hz"] > slowest + 3 and day_need_w <= params.heat_min_power
-                    wanted = core_flow.ride_setpoint(wanted, hp.get("flow_temp"), fast)
+                    wanted = core_flow.ride_setpoint(wanted, hp.get("flow_temp"))
         ext_now = ext[0] if ext else 10.0
         # The plan is chosen; its electricity and cost are stated at the COP
         # the unit's meters show, not the model's.
@@ -7952,7 +7952,7 @@ class GridLock(hass.Hass):
 
     def _tank_floor_run(self, zone, state, now, result, command):
         """A cold tank forced on by the safety floor gets a proper run: until
-        it's TANK_FLOOR_RISE_C above the floor, or TANK_FLOOR_MAX_MIN is up
+        it's TANK_FLOOR_RISE_C above the floor and at least TANK_FLOOR_USABLE_C, or TANK_FLOOR_MAX_MIN is up
         (the stop that doesn't depend on the tank sensor). Without this it
         was switched off again as soon as the sensor read 1 °C above the
         floor, minutes after the compressor had started.
@@ -7971,7 +7971,7 @@ class GridLock(hass.Hass):
             minutes = (now - self._iso(started)).total_seconds() / 60.0
         except (ValueError, TypeError):
             minutes = TANK_FLOOR_MAX_MIN
-        if temp >= floor + TANK_FLOOR_RISE_C or minutes >= TANK_FLOOR_MAX_MIN:
+        if temp >= max(floor + TANK_FLOOR_RISE_C, TANK_FLOOR_USABLE_C) or minutes >= TANK_FLOOR_MAX_MIN:
             state["floor_run"] = None
             return command
         return True

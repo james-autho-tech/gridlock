@@ -407,5 +407,5 @@ def test_the_why_figures_add_up():
 def test_a_burst_does_not_drag_the_setpoint_up():
     from core import flow_control as f
     assert f.ride_setpoint(25, 39) == 34
-    assert f.ride_setpoint(25, 42, fast=True) == 35          # the burst: 3 °C hotter, the setpoint hardly moves
-    assert f.ride_setpoint(25, 39, fast=True) == 32          # after it: well back, so the unit slows down
+    assert f.ride_setpoint(25, 28) == 25                     # below the plan's own: the plan's
+    assert f.ride_setpoint(25, 60) == 41                     # never past the hottest it may go

@@ -1544,8 +1544,11 @@ def test_a_cold_tank_is_not_switched_off_as_soon_as_it_warms_a_degree(engine):
     g.states[TANK_T]["state"] = "27.0"
     g._publish_thermal_forecast(t + timedelta(minutes=20))
     assert ("switch/turn_off", TANK_SW) not in g.calls
-    g.states[TANK_T]["state"] = "30.0"
+    g.states[TANK_T]["state"] = "30.0"                       # 10 above the floor: still lukewarm
     g._publish_thermal_forecast(t + timedelta(minutes=30))
+    assert ("switch/turn_off", TANK_SW) not in g.calls
+    g.states[TANK_T]["state"] = "40.0"
+    g._publish_thermal_forecast(t + timedelta(minutes=45))
     assert ("switch/turn_off", TANK_SW) in g.calls
 
 
@@ -1697,3 +1700,4 @@ def test_a_steady_run_goes_hotter_only_when_the_lowest_speed_cannot_hold_the_hou
     assert mild["flow_setpoint_wanted"] == 25.0            # just under its 30 °C water
     assert 36 < cold["flow_setpoint_wanted"] <= 45
     assert mild["required_w"] == 5500.0 < cold["required_w"]
+

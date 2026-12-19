@@ -572,12 +572,11 @@ STEADY_BAND_C = 0.5
 # gets about 9 °C above the setpoint, and speeds its compressor up when the
 # water is close to it: in between it runs on at its lowest speed. Over ten
 # days it sat at that speed nearly all the time with the water 5 to 8 °C above.
+# After one of its own full-speed bursts with the water at about 38 °C or
+# hotter the unit stays at 35 to 37 Hz until the run ends, whatever the gap
+# (seen 08-12 to 19-12-2026); a wider gap doesn't bring it back, so there is
+# no separate rule for it.
 RIDE_BELOW_WATER_C = 5.0
-# Every few hours the unit bursts to full speed for 5 minutes by itself. Going
-# after the water then leaves the setpoint too close once it's over, and the
-# unit stays at a faster speed (4 hours at 37 Hz on 17-12-2026). While it's
-# above its lowest speed the setpoint stays further back, which slows it down.
-RIDE_BELOW_WATER_FAST_C = 7.0
 # The hottest the water may get, and how far above the setpoint it can be then.
 MAX_WATER_C = 50.0
 STOP_ABOVE_SETPOINT_C = 9.0
@@ -645,13 +644,12 @@ def steady_facts(room, target, outdoor_now, outdoor_day, params, min_output_w, r
     return out
 
 
-def ride_setpoint(wanted, water_temp, fast=False):
+def ride_setpoint(wanted, water_temp):
     """The lowest setpoint that keeps a run going: the plan's own, or just
-    under the water once that has climbed past it. fast: the compressor is
-    above its lowest speed."""
+    under the water once that has climbed past it."""
     if water_temp is None:
         return wanted
-    ride = min(math.floor(water_temp - (RIDE_BELOW_WATER_FAST_C if fast else RIDE_BELOW_WATER_C)), MAX_WATER_C - STOP_ABOVE_SETPOINT_C)
+    ride = min(math.floor(water_temp - RIDE_BELOW_WATER_C), MAX_WATER_C - STOP_ABOVE_SETPOINT_C)
     return max(wanted, ride)
 
 
