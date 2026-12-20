@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.101.0 - 2026-12-20
+
+### GridWarm
+- New: rooms with their own radiator valve. Each is held at its own target, with one line on the page: temperature, target with − and +, and what the radiator is doing
+- The valve's setting allows for its own sensor reading differently from the room
+- Never starts the heat pump: a cold room waits for the next run
+- No room reading for 2 hours: the valve holds the target by its own sensor
+- Set up under Space heating settings, Rooms with their own valve
+
 ## 3.100.2 - 2026-12-19
 
 ### GridWarm

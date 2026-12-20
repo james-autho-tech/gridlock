@@ -27,6 +27,7 @@ from core.inverter import SigenergyAdapter
 from core.tariff import KrakenTariffProvider
 from core.forecast import SolcastForecastProvider, LearnedLoadForecastProvider
 from core import thermal as core_thermal
+from core import room_valve as core_room_valve
 from core import space_heating as core_space_heating
 from core import hot_water_draws as core_draws
 from core import flow_control as core_flow
@@ -7405,6 +7406,7 @@ class GridLock(hass.Hass):
         dashboard's settings file, or the setpoint of a thermostat a zone
         takes its target from (turning Qing's dial) -- rather than at the
         next 5-minute tick."""
+        self._watch_room_valves()
         try:
             axle_mtime = os.path.getmtime(self._dashboard_path("axle_settings.json"))
         except OSError:
@@ -7455,6 +7457,97 @@ class GridLock(hass.Hass):
                 self._publish_thermal_forecast(self.get_now())
             except Exception as exc:  # noqa: BLE001 — the regular tick still runs
                 self.log(f"GridWarm: re-plan after a settings change failed: {exc!r}", level="WARNING")
+
+    def _room_valves_key(self):
+        """What a room valve has to react to straight away: its row in the
+        settings, its thermostat being turned, and it coming back online."""
+        rooms = self._ui_space_heating_zone()[1].get("room_valves") or []
+        return [(r, self.get_state(r["target_entity"], attribute="temperature") if r["target_entity"] else None,
+                 self.get_state(r["valve"]) in (None, "unavailable", "unknown")) for r in rooms]
+
+    def _watch_room_valves(self):
+        try:
+            if self._room_valves_key() != getattr(self, "_room_valves_seen", None):
+                self._room_valves_tick(self.get_now())
+        except Exception as exc:  # noqa: BLE001 - the regular tick still runs
+            self.log(f"Room valves: check failed: {exc!r}", level="WARNING")
+
+    def _room_valves_tick(self, now):
+        """Hold each configured room at its own target with its radiator
+        valve (core/room_valve.py). Never starts the heat pump. One bad room
+        doesn't stop the others, or the rest of the tick."""
+        try:
+            settings = self._ui_space_heating_zone()[1]
+            rooms = settings.get("room_valves") or []
+            if not rooms and not getattr(self, "_room_valves_seen", None):
+                return
+            self._room_valves_seen = self._room_valves_key()
+            heating = (settings.get("heating_entity")
+                       and str(self.get_state(settings["heating_entity"])) == settings.get("heating_entity_state"))
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"Room valves: {exc!r}", level="WARNING")
+            return
+        out = []
+        for r in rooms:
+            try:
+                out.append(self._room_valve(r, now, bool(heating)))
+            except Exception as exc:  # noqa: BLE001
+                self.log(f"Room valve '{r['name']}' failed: {exc!r}", level="WARNING")
+        self.set_state("sensor.gridlock_room_valves", state=str(len(out)) if out else "none", attributes={
+            "friendly_name": "GridLock room valves", "icon": "mdi:radiator",
+            "rooms": [{k: v for k, v in r.items() if v is not None} for r in out]})
+
+    def _room_valve(self, r, now, heating):
+        def num(value):
+            try:
+                value = float(value)
+                return value if math.isfinite(value) else None
+            except (TypeError, ValueError):
+                return None
+
+        def climate(entity, key):
+            if not entity or self.get_state(entity) in (None, "unavailable", "unknown"):
+                return None
+            return num(self.get_state(entity, attribute=key))
+
+        # The thermostat's setpoint; while it's offline, the last one it gave.
+        last = getattr(self, "_room_valve_targets", None)
+        if last is None:
+            last = self._room_valve_targets = dict(self._load_json("room_valves_state.json", {}) or {})
+        target = climate(r["target_entity"], "temperature")
+        if target is None:
+            target = (num(last.get(r["valve"])) if r["target_entity"] else None) or r["target"]
+        elif last.get(r["valve"]) != target:
+            last[r["valve"]] = target
+            self._save_json("room_valves_state.json", last)
+        room = None
+        if r["sensor"]:
+            full = self.get_state(r["sensor"], attribute="all") or {}
+            room = (climate(r["sensor"], "current_temperature") if r["sensor"].startswith("climate.")
+                    else num(full.get("state")))
+            ts = full.get("last_reported") or full.get("last_updated")
+            try:
+                fresh = (now - self._iso(ts)).total_seconds() < core_room_valve.SENSOR_STALE_HOURS * 3600
+            except (TypeError, ValueError):
+                fresh = False
+            if not fresh:
+                room = None
+        near = climate(r["valve"], "current_temperature")
+        setting = climate(r["valve"], "temperature")
+        valve_state = self.get_state(r["valve"])
+        active = self.get_state(self.ent_gridwarm_mode) == "active"
+        # Only a valve that's on: switched off by hand stays off.
+        if active and valve_state not in (None, "unavailable", "unknown", "off"):
+            new = core_room_valve.new_setting(core_room_valve.valve_setting(target, room, near), setting)
+            if new is not None:
+                self.call_service("climate/set_temperature", target={"entity_id": r["valve"]}, temperature=new)
+                self.log(f"Room valve '{r['name']}': {setting} -> {new} °C (room {room}, valve reads {near}, "
+                         f"target {target})")
+                setting = new
+        doing = core_room_valve.describe(target, room, near, setting, heating, valve_state, bool(r["sensor"]))
+        return {"name": r["name"], "valve": r["valve"], "target": target,
+                "temp": room if room is not None else near, "setting": setting,
+                "doing": doing if active else f"Read only. {doing}"}
 
     def _ui_space_heating_zone(self):
         """The dashboard-configured space heating zone, from
@@ -8767,6 +8860,7 @@ class GridLock(hass.Hass):
         self.publish_storm_status()
         self.publish_grid_connection_status()
         self._publish_thermal_forecast(now)
+        self._room_valves_tick(now)
         try:
             self._rota_tick(now)
         except Exception as exc:  # noqa: BLE001 - the status sensor never takes the battery plan down

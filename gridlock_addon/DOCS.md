@@ -574,6 +574,23 @@ heat pump state, what the plan needs now with its predicted COP, and the
 24-hour plan chart. With no flow entity the zone falls back to on/off
 control at whatever the unit's own setpoint is.
 
+### Rooms with their own radiator valve
+
+A room can be held at its own target by a smart radiator valve (any
+`climate.*` entity), say a bedroom kept at 16 °C in a 20 °C house. Add it under
+Space heating settings, "Rooms with their own valve": the valve, the room's
+sensor, and optionally a wall thermostat that sets the target. − and + on the
+GridWarm page write to that thermostat.
+
+- The valve's own sensor sits beside the radiator, so its setting is shifted by
+  however much it differs from the room sensor (-2 to +5 °C at most).
+- If the room sensor is unavailable, or hasn't updated for 2 hours, the valve is
+  set to the target itself and regulates by its own sensor.
+- It never starts the heat pump: a cold room waits for the next run. It can't
+  cool a room either.
+- Nothing is written while GridWarm is Read only, or to a valve that is off.
+- The room isn't part of the house temperature unless you add it there too.
+
 ### Hot water, scheduled not timed
 
 The dashboard's hot water zone (⚙️ Hot water settings on the GridWarm

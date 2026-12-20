@@ -517,6 +517,25 @@ def ha_set_state(entity_id, state, attributes):
         return resp.status
 
 
+def room_valves_status(get):
+    """The engine's room valve rows, with each target read live from its
+    thermostat so a press of - or + shows straight away."""
+    rows = {r.get("valve"): r for r in
+            ((get("sensor.gridlock_room_valves") or {}).get("attributes") or {}).get("rooms") or []}
+    out = []
+    for room in merge_space_heating_settings(load_gridwarm_settings())["room_valves"]:
+        row = {"target": room["target"], "doing": "Starting", **rows.get(room["valve"], {}),
+               "name": room["name"], "valve": room["valve"]}
+        if room["target_entity"]:
+            live = ((get(room["target_entity"]) or {}).get("attributes") or {}).get("temperature")
+            if isinstance(live, (int, float)):
+                row["target"] = live
+        else:
+            row["target"] = room["target"]
+        out.append(row)
+    return out
+
+
 def build_status():
     states = ha_get_all_states()
 
@@ -664,6 +683,7 @@ def build_status():
         # next run, which made a just-changed target look like it hadn't
         # taken.
         "space_heating_settings": merge_space_heating_settings(load_gridwarm_settings()),
+        "room_valves": room_valves_status(get),
         "engine_version": status_attrs.get("engine_version"),
         "hot_water_settings": (thermal.get("attributes", {}).get("hot_water_settings")
                                or merge_space_heating_settings(load_gridwarm_settings())["hot_water"]),
@@ -1262,6 +1282,15 @@ PAGE = r"""<!doctype html>
   .gw-why dt, .gw-why dd { margin:0; padding:9px 0; border-bottom:1px solid var(--line); }
   .gw-why dt { color:var(--dim); }
   .gw-next { font-size:15px; color:var(--dim); }
+  /* Rooms with their own radiator valve: one line each */
+  .gw-rooms { margin-top:26px; }
+  .gw-room { display:grid; grid-template-columns:1.2fr .7fr 1.4fr 2.4fr; gap:8px 16px; align-items:center;
+             border-top:1px solid var(--line); padding:14px 0; font-size:15px; }
+  .gw-room:last-child { border-bottom:1px solid var(--line); }
+  .gw-room-name { font-weight:600; }
+  .gw-room-temp { font-size:22px; }
+  .gw-room-doing { color:var(--dim); }
+  @media (max-width:640px) { .gw-room { grid-template-columns:1fr 1fr; } .gw-room > :nth-child(n+3) { grid-column:1 / -1; } }
   @media (max-width:640px) { .gw-why dl { grid-template-columns:1fr; } .gw-why dt { border:0; padding-bottom:0; } .gw-why dd { padding-top:2px; } }
   /* GridWarm schedule + trust panel */
   .gw-sched { margin-top:20px; display:flex; flex-direction:column; gap:18px; }
@@ -1708,6 +1737,77 @@ async function setZoneTargetTo(value) {
   zoneTargetBusy = false;
   refresh();
 }
+// Rooms held at their own temperature by a radiator valve.
+let pendingRooms = {};
+const roomBusy = {};
+function renderRoomValves(rooms) {
+  if (!rooms || !rooms.length) return '';
+  const deg = (v) => v === null || v === undefined || Number.isNaN(Number(v)) ? '-' : `${Number(v).toFixed(1)}°C`;
+  return `<div class="gw-rooms"><div class="gl-h">Rooms with their own valve</div>${rooms.map((r, i) => {
+    const t = pendingRooms[r.valve] ?? Number(r.target);
+    return `<div class="gw-room"><div class="gw-room-name">${esc(r.name)}</div><div class="gw-room-temp num">${deg(r.temp)}</div>
+      <div class="num">target <span id="gw-room-t${i}">${deg(t)}</span><span class="gl-stepper"><button title="−0.5 °C" aria-label="${esc(r.name)} 0.5 °C cooler" onclick="stepRoomTarget(${i}, -0.5)">−</button><button title="+0.5 °C" aria-label="${esc(r.name)} 0.5 °C warmer" onclick="stepRoomTarget(${i}, 0.5)">+</button></span></div>
+      <div class="gw-room-doing">${esc(r.doing || '')}</div></div>`;
+  }).join('')}</div>`;
+}
+async function stepRoomTarget(i, by) {
+  const r = ((latestStatus && latestStatus.room_valves) || [])[i];
+  if (!r) return;
+  const value = Math.round(((pendingRooms[r.valve] ?? Number(r.target)) + by) * 2) / 2;
+  if (!Number.isFinite(value) || value < 5 || value > 30) return;
+  pendingRooms[r.valve] = value;
+  const el = document.getElementById(`gw-room-t${i}`);
+  if (el) el.textContent = `${value.toFixed(1)}°C`;
+  if (roomBusy[r.valve]) return;
+  roomBusy[r.valve] = true;
+  try {
+    // Several quick presses: keep saving until the latest value is stored.
+    let sent = null;
+    while (sent !== pendingRooms[r.valve]) {
+      sent = pendingRooms[r.valve];
+      const res = await fetch('api/gridwarm-room-target', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ valve: r.valve, value: sent }),
+      });
+      if (!res.ok) { const j = await res.json().catch(() => ({})); window.alert(j.error || 'Could not set target'); break; }
+    }
+  } catch (e) { /* surfaced on next refresh() */ }
+  // The thermostat takes a moment to report its new setpoint.
+  setTimeout(() => { roomBusy[r.valve] = false; delete pendingRooms[r.valve]; refresh(); }, 2500);
+}
+function shRooms() {
+  const s = (latestStatus && latestStatus.space_heating_settings) || {};
+  return ((shDraft && shDraft.room_valves) || s.room_valves || []).map(r => ({ ...r }));
+}
+function shEditRoom(i, field, value) {
+  const rooms = shRooms();
+  rooms[i] = { ...rooms[i], [field]: value };
+  shDraft = { ...(shDraft || {}), room_valves: rooms };
+}
+function shAddRoom() {
+  shDraft = { ...(shDraft || {}), room_valves: shRooms().concat([{ name: '', valve: '', sensor: '', target_entity: '', target: 16 }]) };
+  rerenderSpaceHeating();
+}
+function shRemoveRoom(i) {
+  shDraft = { ...(shDraft || {}), room_valves: shRooms().filter((_, n) => n !== i) };
+  rerenderSpaceHeating();
+}
+function renderRoomValveSettings() {
+  const pick = (i, r, field, label, group, blank) => {
+    const cur = r[field] || '';
+    const ids = ((gridwarmEntities && gridwarmEntities[group]) || []).slice().sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)));
+    if (cur && !ids.includes(cur)) ids.unshift(cur);
+    return `<div><div class="lbl">${label}</div><select class="gl-inp" onchange="shEditRoom(${i}, '${field}', this.value); rerenderSpaceHeating();"><option value="">${blank}</option>${ids.map(e => `<option value="${esc(e)}" ${e === cur ? 'selected' : ''}>${esc(entityLabel(e))}</option>`).join('')}</select></div>`;
+  };
+  return `<div class="gl-sh-section"><div class="gl-sh-title">Rooms with their own valve</div>
+    <div class="gl-sub" style="margin:0 0 8px">GridWarm moves the valve so the room, not the radiator, is held at its target. It never starts the heat pump for one of these rooms.</div>
+    ${shRooms().map((r, i) => `<div class="gl-sh-grid" style="margin-bottom:14px">
+      <div><div class="lbl">Room</div><input class="gl-inp" value="${esc(r.name || '')}" oninput="shEditRoom(${i}, 'name', this.value)" onchange="rerenderSpaceHeating()"></div>
+      ${pick(i, r, 'valve', 'Radiator valve', 'climate', 'Pick a valve')}
+      ${pick(i, r, 'sensor', 'Room sensor', 'temperature', "The valve's own")}
+      ${pick(i, r, 'target_entity', 'Take the target from', 'climate', 'The − and + here')}
+      <div style="align-self:end"><button class="gl-btn-sm" onclick="shRemoveRoom(${i})">Remove</button></div></div>`).join('')}
+    <button class="gl-btn-sm" onclick="shAddRoom()">+ Add a room</button></div>`;
+}
 async function loadGridwarmEntities() {
   if (gridwarmEntities) return;
   try {
@@ -1847,6 +1947,7 @@ function renderSpaceHeatingSettings(s) {
         + entitySelect(s, 'return_temp_entity', 'Return (inlet) temperature', ['temperature', 'sensor'])
         + entitySelect(s, 'compressor_entity', 'Compressor frequency', ['sensor'])
         + entitySelect(s, 'cop_entity', 'Live COP', ['sensor']))}
+      ${renderRoomValveSettings()}
       <div class="gl-sh-section"><div class="gl-sh-title">Heat pump preconditions</div>
         <div class="gl-sub" style="margin:0">Settings on the unit that silently override its heating switch. Checked before every write; while any is unmet the zone shows Blocked with a one-click Fix instead of commanding a switch the unit will revert. The defaults are the two found on a Midea unit: its room-thermostat-present flag (reverts the switch within seconds) and weather compensation (its curve asked for a flow temperature under the unit's own minimum, so it idled for ever).</div>
         ${reqRows}
@@ -5158,6 +5259,7 @@ async function refresh() {
         </div>
         <div class="gl-sub">Runs the heat pump slowly for hours at the coolest water that keeps the house at target, checked every 5 minutes against the room and the weather forecast. Read only just predicts; Active sends the commands.${d.engine_version ? ` <span style="opacity:.6">engine v${esc(String(d.engine_version))}</span>` : ''}</div>
         ${renderHouseHero(d)}
+        ${renderRoomValves(d.room_valves)}
         ${gwHasSchedule(d) ? renderHeatpumpSummary(d) : `${renderHotWaterHero(d)}
         <div class="gl-h" style="margin-top:18px;font-size:13px">All zones</div>
         ${d.thermal_plan_summary ? `<div class="gl-sub" style="color:var(--ink)">${esc(d.thermal_plan_summary)}</div>` : ''}
@@ -5350,6 +5452,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._handle_gridwarm_rename_zone()
         elif path.endswith("/api/gridwarm-target"):
             self._handle_gridwarm_target()
+        elif path.endswith("/api/gridwarm-room-target"):
+            self._handle_gridwarm_room_target()
         elif path.endswith("/api/gridwarm-settings"):
             self._handle_gridwarm_settings()
         elif path.endswith("/api/gridwarm-hot-water"):
@@ -5476,6 +5580,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ent = merge_space_heating_settings(saved).get("target_temp_entity")
             if ent and str(ent).startswith("climate."):
                 ha_call_service("climate/set_temperature", ent, temperature=value)
+            self._send(200, json.dumps({"ok": True, "value": value}).encode(), "application/json")
+        except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
+            self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")
+
+    def _handle_gridwarm_room_target(self):
+        """One room valve's target: saved with the room, and written to the
+        thermostat it follows. Only for a valve that's in the settings."""
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+            body = json.loads(self.rfile.read(length) or b"{}")
+            try:
+                value = float(body.get("value"))
+            except (TypeError, ValueError):
+                value = float("nan")
+            if not 5.0 <= value <= 30.0:
+                self._send(400, json.dumps({"error": "target must be between 5 and 30 °C"}).encode(),
+                           "application/json")
+                return
+            merged = merge_space_heating_settings(load_gridwarm_settings())
+            room = next((r for r in merged["room_valves"] if r["valve"] == body.get("valve")), None)
+            if room is None:
+                self._send(400, json.dumps({"error": "that room isn't in the settings"}).encode(),
+                           "application/json")
+                return
+            room["target"] = value
+            save_gridwarm_settings(space_heating_diff(merged))
+            if room["target_entity"]:
+                ha_call_service("climate/set_temperature", room["target_entity"], temperature=value)
             self._send(200, json.dumps({"ok": True, "value": value}).encode(), "application/json")
         except Exception as exc:  # noqa: BLE001, surface it to the caller, don't crash the server
             self._send(500, json.dumps({"error": str(exc)}).encode(), "application/json")

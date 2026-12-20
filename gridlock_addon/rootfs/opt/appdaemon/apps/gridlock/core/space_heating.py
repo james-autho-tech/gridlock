@@ -20,6 +20,8 @@ hides the zone entirely.
 import copy
 import re
 
+from core.room_valve import clean_rooms
+
 DEFAULTS = {
     # Show the zone at all. Off hides it (nothing predicted, nothing
     # commanded) without losing the rest of the settings.
@@ -38,6 +40,9 @@ DEFAULTS = {
     # rather than to its warmest spot. When this list is set, the single
     # entity above is only a fallback (all of these unavailable).
     "internal_temp_entities": ["climate.bedroom_4_qing_thermo"],
+    # Rooms held at their own temperature by a radiator valve
+    # (core/room_valve.py). They don't affect the house target.
+    "room_valves": [],
     # Used whenever the room sensor above is unavailable.
     "internal_temp_fallback_entity": None,
     # The house target. Set from the GridWarm tab's ✏️ or −/+ -- or, with
@@ -602,6 +607,8 @@ def merge_settings(saved):
         raw = saved["internal_temp_entities"]
         raw = raw.split(",") if isinstance(raw, str) else (raw or [])
         out["internal_temp_entities"] = [e for e in (_clean_entity(x) for x in raw) if e]
+    if "room_valves" in saved:
+        out["room_valves"] = clean_rooms(saved["room_valves"])
     if str(saved.get("heat_pricing", "")).lower() in ("battery", "cop", "tariff"):
         out["heat_pricing"] = str(saved["heat_pricing"]).lower()
     if str(saved.get("comfort_priority", "")).lower() in ("cop", "balanced", "comfort"):
