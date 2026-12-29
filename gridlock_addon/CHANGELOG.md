@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.102.0 - 2026-12-29
+
+### Phone
+- New layout under 700 px wide: tabs along the bottom (Now, Plan, Heat, Money, More) and a one-line header
+- Now: what the battery is doing and until when, the house, the next 48 hours, prices, cars
+- Plan: the 48 hours as steps with their cost; tap one for its half-hours. The full table, CSV and Eco / Balanced / Max profit are here
+- Heat: why it's running or resting, bigger target buttons, last and next 24 hours
+- Other pages: nothing runs off the side, wide tables keep their first column, buttons are at least 44 px tall
+- Desktop layout unchanged
+
+### Fixed
+- Overview: the plan cost said 24h but was for the whole 48 hours
+- Billing: "1e-9 days from the smart meter" when there were none, and the plan accuracy date is DD-MM-YYYY
+- GridWarm: no longer says the house is 0.0 °C when the room sensor has no reading
+
 ## 3.101.0 - 2026-12-20
 
 ### GridWarm

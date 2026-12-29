@@ -839,7 +839,7 @@ def _base_entities(status_attrs):
 
 PAGE = r"""<!doctype html>
 <html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GridLock</title>
 <style>
   /* Graphite and signal orange. Orange is the accent and means "peak / costs
@@ -1379,6 +1379,172 @@ PAGE = r"""<!doctype html>
   table.gw-model { width:100%; border-collapse:collapse; font-size:14px; }
   table.gw-model th { font-weight:400; font-size:12px; color:var(--dim); text-align:left; padding:6px 12px 6px 0; border-bottom:1px solid var(--line); }
   table.gw-model td { padding:10px 12px 10px 0; border-bottom:1px solid #22201C; }
+
+  /* ---- phone (under 700px, same limit as isPhone()): bottom tabs, a
+     one-line header, everything in one column. Last, so it wins. ---- */
+  .ph-tabs, .ph-back, .ph-sub { display:none; }
+  @media (max-width:699px) {
+    .gl-side, .gl-scrim, .gl-menu-btn { display:none; }
+    .gl-shell { display:block; }
+    .gl-nav { flex-wrap:nowrap; align-items:center; gap:8px; height:52px; padding:0 16px; }
+    .ph-back { display:inline-flex; align-items:center; gap:6px; background:none; border:0; padding:0; color:var(--ink);
+               font:600 17px var(--sans); min-height:44px; white-space:nowrap; }
+    .ph-back svg { display:none; margin-left:-6px; }
+    .ph-back.can-go { cursor:pointer; }
+    .ph-back.can-go svg { display:block; }
+    .gl-nav-right { width:auto; flex:1; justify-content:flex-end; flex-wrap:nowrap; gap:14px; font-size:13px; color:var(--dim); }
+    .ph-status { display:inline-flex; align-items:center; gap:6px; background:none; border:0; padding:0; min-height:44px;
+                 color:var(--dim); font:400 13px var(--sans); cursor:pointer; white-space:nowrap; }
+    .ph-status i, .ph-key i { width:8px; height:8px; flex:none; display:inline-block; }
+    .ph-status.on { color:var(--ink); font-weight:500; }
+    .ph-tabs { display:flex; position:fixed; left:0; right:0; bottom:0; z-index:20; background:var(--panel);
+               border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom, 0px); }
+    .ph-tab { flex:1; min-width:0; height:60px; display:flex; flex-direction:column; align-items:center; justify-content:center;
+              gap:3px; background:none; border:0; border-top:2px solid transparent; padding:0; color:var(--dim);
+              font:500 12px var(--sans); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    .ph-tab svg { stroke:currentColor; }
+    .ph-tab.active { color:var(--ink); border-top-color:var(--amber); }
+    .ph-tab.active svg { stroke:var(--amber); }
+    .tab-page { padding:16px 16px calc(84px + env(safe-area-inset-bottom, 0px)); }
+    .gl, .gl-wrap { padding:18px 0 4px; margin-bottom:18px; }
+
+    /* Two pages under one tab */
+    .ph-sub { display:flex; margin:-16px -16px 14px; border-bottom:1px solid var(--line); }
+    .ph-sub button { flex:1; height:44px; background:none; border:0; border-bottom:2px solid transparent; color:var(--dim);
+                     font:500 14px var(--sans); cursor:pointer; }
+    .ph-sub button.active { color:var(--ink); border-bottom-color:var(--amber); }
+
+    .ph-sub + .gl, .ph-sub + .gl-wrap { border-top:0; padding-top:0; }
+    #app { overflow-x:clip; }
+    #app b, #app code { overflow-wrap:anywhere; }
+
+    /* Blocks of the phone pages */
+    .ph-head { margin:0; font-size:23px; font-weight:500; line-height:1.2; letter-spacing:-.01em; }
+    .ph-dim { color:var(--dim); margin-top:5px; line-height:1.45; }
+    .ph-bleed { margin-left:-16px; margin-right:-16px; }
+    .ph-sec { border-top:1px solid var(--line); padding:12px 0 14px; }
+    .ph-row { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+    .ph-row > b { font-weight:600; }
+    .ph-row > span { color:var(--dim); font-size:13px; }
+    .ph-figs { display:grid; grid-template-columns:repeat(6, minmax(0,1fr)); margin:0 -16px; }
+    .ph-fig { grid-column:span 2; border-top:1px solid var(--line); border-right:1px solid var(--line); padding:9px 6px 9px 16px; }
+    .ph-fig:nth-child(3n), .ph-fig:last-child { border-right:0; }
+    .ph-fig:last-child:nth-child(3n+1) { grid-column:span 6; }
+    .ph-fig:last-child:nth-child(3n+2), .ph-fig:nth-last-child(2):nth-child(3n+1) { grid-column:span 3; }
+    .ph-fig .lbl { font-size:12px; color:var(--dim); }
+    .ph-fig .val { font-size:18px; line-height:1.3; overflow-wrap:anywhere; }
+    .ph-chart { position:relative; background:var(--panel); margin-top:8px; overflow:hidden; }
+    .ph-chart svg { position:absolute; inset:0; width:100%; height:100%; display:block; }
+    .ph-band { position:absolute; top:0; bottom:0; background:var(--cyan); opacity:.2; }
+    .ph-bandl { position:absolute; top:1px; padding-left:3px; font-size:12px; color:var(--cyan); white-space:nowrap; }
+    .ph-ticks { position:relative; height:18px; margin-top:3px; font-size:12px; color:var(--dim); white-space:nowrap; }
+    .ph-ticks span { position:absolute; top:0; }
+    .ph-run { position:absolute; top:0; bottom:0; }
+    .ph-key { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:13px; color:var(--dim); }
+    .ph-key span { display:inline-flex; align-items:center; gap:6px; }
+    .ph-link { display:flex; align-items:center; justify-content:space-between; gap:12px; width:100%; min-height:52px; padding:8px 0;
+               background:none; border:0; border-top:1px solid var(--line); color:var(--ink); font:500 15px var(--sans);
+               text-align:left; cursor:pointer; }
+    .ph-link small { display:block; color:var(--dim); font-size:13px; font-weight:400; }
+    .ph-link svg { flex:none; }
+    .ph-group { font-size:13px; color:var(--dim); padding:18px 0 6px; }
+
+    /* The car lines on Now */
+    .ph-car { border-top:1px solid var(--line); padding:12px 0; }
+    .ph-car .gl-tile { padding:0; border:0; }
+    .ph-car label { min-height:44px; font-size:14px !important; gap:10px !important; margin-top:0 !important; }
+
+    /* The plan as steps */
+    .ph-day { padding:14px 0 7px; font-weight:600; }
+    .ph-step { margin:0 -16px; border-top:1px solid var(--line); }
+    .ph-step summary { display:flex; align-items:center; gap:12px; padding:9px 16px; min-height:56px; cursor:pointer; list-style:none; }
+    .ph-step summary::-webkit-details-marker { display:none; }
+    .ph-step[open] { background:var(--panel); }
+    .ph-step .bar { flex:none; width:4px; height:36px; }
+    .ph-step .when { flex:none; width:46px; }
+    .ph-step .what { flex:1; min-width:0; font-weight:500; font-size:15px; }
+    .ph-step .what small { display:block; font-weight:400; font-size:13px; color:var(--dim); }
+    .ph-step summary > svg { flex:none; }
+    .ph-step[open] summary > svg { transform:rotate(180deg); }
+    .ph-slots { width:100%; border-collapse:collapse; font-size:13px; font-family:var(--mono); }
+    .ph-slots th { font:400 12px var(--sans); color:var(--dim); }
+    .ph-slots th, .ph-slots td { padding:5px 0 5px 6px; text-align:right; white-space:nowrap; }
+    .ph-slots th:first-child, .ph-slots td:first-child { text-align:left; padding-left:32px; }
+    .ph-slots th:last-child, .ph-slots td:last-child { padding-right:16px; }
+    .ph-slots tr:last-child td { padding-bottom:12px; }
+    .ph-slots .tag td { font:400 12px var(--sans); color:var(--green); padding-top:0; }
+    .ph-fold > summary { min-height:52px; display:flex; align-items:center; border-top:1px solid var(--line); font-weight:500; font-size:15px; cursor:pointer; }
+
+    /* Heat */
+    .ph-temp { display:flex; justify-content:space-between; align-items:flex-end; gap:12px; border-top:1px solid var(--line); padding:14px 0; margin-top:14px; }
+    .ph-temp .big { font-size:46px; line-height:1.15; }
+    .ph-temp .tgt { font-size:26px; line-height:1.3; }
+    .ph-temp .lbl { font-size:13px; color:var(--dim); }
+    .ph-temp > div:last-child { text-align:right; }
+    .ph-lane { position:relative; height:44px; background:var(--panel); margin-top:8px; overflow:hidden; }
+    .ph-lane + .ph-lane { height:8px; margin-top:0; }
+
+    /* Shared pieces, resized for a thumb */
+    .gl-stepper { gap:8px; margin-left:0; }
+    .gl-stepper button { width:52px; height:48px; font-size:24px; border-color:#4A453E; }
+    .gl-btn-sm, a.gl-btn-sm { min-height:44px; padding:0 14px !important; margin-left:0; font-size:14px; display:inline-flex;
+                              align-items:center; justify-content:center; text-decoration:none; }
+    .gl-more-btn { min-height:44px; }
+    .gl-segmented { display:flex !important; width:100%; padding:0; }
+    .gl-seg-btn { flex:1; min-height:44px; padding:0 4px; font-size:14px; }
+    #app input:not([type=checkbox]):not([type=radio]), #app select { font-size:16px !important; min-height:44px; max-width:100%; }
+    #app input[type=checkbox] { width:22px; height:22px; flex:none; accent-color:var(--amber); }
+    #app details > summary { min-height:44px; align-content:center; }
+    .gl-sub { margin-top:0; line-height:1.45; }
+
+    /* Tiles: always two to a row, a lone last one the full width */
+    .gl-grid, .gl-hero { grid-template-columns:repeat(2, minmax(0,1fr)); margin-left:-16px !important; margin-right:-16px !important; }
+    .gl-grid .gl-tile, .gl-hero .gl-tile { border-left:0; border-bottom:1px solid var(--line); padding:12px 10px 12px 16px; overflow-wrap:anywhere; }
+    .gl-grid .gl-tile:nth-child(odd), .gl-hero .gl-tile:nth-child(odd) { border-right:1px solid var(--line); }
+    .gl-grid .gl-tile:last-child:nth-child(odd), .gl-hero .gl-tile:last-child:nth-child(odd) { grid-column:1 / -1; border-right:0; }
+    .gw-figs { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); margin:0 -16px; }
+    .gw-fig { padding:10px 10px 10px 16px; border-bottom:1px solid var(--line); }
+    .gw-fig:nth-child(even) { border-right:0; }
+    .gw-fig:last-child:nth-child(odd) { grid-column:1 / -1; }
+    .flow-grid { margin:0 -16px; }
+    .flow-wrap { margin:14px -16px 0; padding:0; }
+    .flow-cell { padding:9px 6px 9px 16px; }
+
+    /* Timelines: the name above the lane, not squeezing it from the left */
+    .gw-grid { grid-template-columns:minmax(0,1fr); row-gap:6px; }
+    .gw-grid > div:empty { display:none; }
+    .gw-ticks-abs span:nth-child(even) { display:none; }
+
+    /* Wide tables scroll inside the page and keep their first column */
+    .gl-scroll { max-height:none; }
+    table.gl-plan th:first-child, table.gl-plan td:first-child { position:sticky; left:0; background:var(--bg); z-index:2; padding-left:0; }
+    table.gl-plan th { background:var(--bg); }
+    table.gl-plan td div[style*="max-width:260px"] { min-width:220px; }
+    table.gl-plan td, table.gl-plan th { padding:9px 10px; }
+
+    /* Log, tariffs, circuits, entities: stacked instead of columns */
+    .gl-log-row { display:grid; grid-template-columns:8px minmax(0,1fr) auto; gap:2px 10px; padding:11px 0; }
+    .gl-log-state { grid-column:2; grid-row:1; }
+    .gl-log-ts { grid-column:3; grid-row:1; }
+    .gl-log-reason { grid-column:2 / -1; overflow-wrap:anywhere; }
+    .gl-tariff-list { max-width:none; }
+    .gl-tariff-row { grid-template-columns:minmax(0,1fr) auto; gap:6px 12px; padding:12px 0; border-bottom:1px solid var(--line); font-size:14px; }
+    .gl-tariff-value-col { grid-column:2; grid-row:1; }
+    .gl-tariff-track { grid-column:1 / -1; }
+    .gl-circuit-row { grid-template-columns:minmax(0,1fr) 56px 72px; }
+    .gl-circuit-row > :nth-child(2) { display:none; }
+    .gl-breakdown-row { grid-template-columns:minmax(0,1fr) 58px 76px 38px; }
+    .gl-breakdown-row > :nth-child(2) { display:none; }
+    .gl-ent-cards { grid-template-columns:minmax(0,1fr); }
+    .gl-ent-label { flex-basis:120px; }
+    .gw-trust { gap:20px; }
+    .gw-trust > div { flex-basis:100%; }
+    table.gw-model td, table.gw-model th { padding-right:8px; }
+    .gw-room { grid-template-columns:minmax(0,1fr) auto; }
+    .gw-room > :nth-child(3) { grid-column:1 / -1; display:flex; align-items:center; gap:8px; }
+    .gw-room .gl-stepper { margin-left:auto; }
+    .cop-top { flex-wrap:wrap; }
+  }
 </style>
 </head>
 <body>
@@ -1411,11 +1577,19 @@ PAGE = r"""<!doctype html>
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
     <span id="gl-nav-title">Overview</span>
   </button>
+  <button class="ph-back" id="ph-back" onclick="phoneBack()"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span id="ph-title">Now</span></button>
   <div class="gl-nav-right" id="gl-nav-right"></div>
 </nav>
 <div id="app">Loading...</div>
 </div>
 </div>
+<nav class="ph-tabs" aria-label="Pages">
+  <button class="ph-tab" data-go="overview" onclick="selectTab('overview')"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/></svg>Now</button>
+  <button class="ph-tab" data-go="plan" onclick="selectTab('plan')"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M21 19H3"/></svg>Plan</button>
+  <button class="ph-tab" data-go="gridwarm" onclick="selectTab('gridwarm')" id="ph-tab-heat" style="display:none"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c4 5 6 7 6 11a6 6 0 0 1-12 0c0-4 2-6 6-11z"/></svg>Heat</button>
+  <button class="ph-tab" data-go="billing" onclick="selectTab('billing')"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 7a4 4 0 0 0-8 1v11M6 13h8M6 19h12"/></svg>Money</button>
+  <button class="ph-tab" data-go="more" onclick="selectTab('more')"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>More</button>
+</nav>
 <script>
 let currentTab = 'overview';
 let latestPlanTable = { columns: [], rows: [] };
@@ -1464,13 +1638,35 @@ function toggleSide(open) {
   if (shell) shell.classList.toggle('side-open', open === undefined ? !shell.classList.contains('side-open') : open);
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleSide(false); });
+// ---- Phone layout ----
+// Same limit as the phone block in the stylesheet and renderFlow's own.
+const PHONE_MQ = window.matchMedia('(max-width:699px)');
+const isPhone = () => PHONE_MQ.matches;
+// Which bottom tab each page belongs to; anything not listed is under More.
+const PHONE_TAB = { overview: 'overview', plan: 'plan', gridwarm: 'gridwarm', cop: 'gridwarm', billing: 'billing', tariffs: 'billing' };
+const PHONE_TITLE = { overview: 'Now', gridwarm: 'Heat', cop: 'Heat', billing: 'Money', tariffs: 'Money', more: 'More' };
+function phoneNav(tab) {
+  const group = PHONE_TAB[tab] || 'more', btn = document.querySelector(`.gl-nav-btn[data-tab="${tab}"]`);
+  document.querySelectorAll('.ph-tab').forEach(b => {
+    b.classList.toggle('active', b.dataset.go === group);
+    if (b.dataset.go === group) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
+  document.getElementById('ph-title').textContent = PHONE_TITLE[tab] || (btn ? btn.textContent : 'GridLock');
+  document.getElementById('ph-back').classList.toggle('can-go', group === 'more' && tab !== 'more');
+}
+function phoneBack() { if (!PHONE_TAB[currentTab] && currentTab !== 'more') selectTab('more'); }
 function selectTab(tab) {
+  if (tab === 'more' && !isPhone()) tab = 'overview';
+  const moved = tab !== currentTab;
   currentTab = tab;
+  phoneNav(tab);
+  if (moved && isPhone()) window.scrollTo(0, 0);
   const btn = document.querySelector(`.gl-nav-btn[data-tab="${tab}"]`);
   const title = document.getElementById('gl-nav-title');
   if (btn && title) title.textContent = btn.textContent;
   toggleSide(false);
   document.querySelectorAll('.gl-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.ph-sub button').forEach(b => b.classList.toggle('active', b.dataset.sub === tab));
   document.querySelectorAll('.tab-page').forEach(p => p.style.display = (p.dataset.tab === tab) ? '' : 'none');
   if (tab === 'gridwarm') loadGridwarmEntities();
   if (tab === 'flex') loadFlexEntities();
@@ -2299,6 +2495,8 @@ function gwWhen(t) {
 function gwWhy(z, d) {
   const f = z.flow, w = f && f.why, c = z.control || {}, hp = z.hp || {};
   if (!w || !f.plan || !f.plan.length) return null;
+  // No room reading: there's nothing true to say about the house (it read as 0 °C).
+  if (z.current_temp === null || z.current_temp === undefined) return null;
   const k = (v) => `${Number(v).toFixed(1)} kW`, deg = (v, dp = 1) => `${Number(v).toFixed(dp)} °C`;
   const plan = f.plan, slotMs = plan.length > 1 ? new Date(plan[1].x) - new Date(plan[0].x) : 1800000;
   const endOf = (i) => new Date(plan[i].x).getTime() + slotMs;
@@ -2827,6 +3025,12 @@ function renderHeaderRight(d) {
   const stormActive = d.storm_state === 'Active';
   const rotaActive = d.rota_state === 'Active';
   const offGrid = d.grid_state === 'Off Grid';
+  if (isPhone()) {
+    const on = [offGrid ? 'Off grid' : '', stormActive ? 'Storm Watch' : '', rotaActive ? 'Rota Watch' : ''].filter(Boolean);
+    document.getElementById('gl-nav-right').innerHTML = `${w && w.temp !== null && w.temp !== undefined ? `<span>${Math.round(w.temp)}${esc(w.unit || '°C')}</span>` : ''}
+      <button class="ph-status${on.length ? ' on' : ''}" onclick="selectTab('forecast')"><i style="background:${on.length ? 'var(--red)' : 'var(--green)'}"></i>${on.length ? esc(on.join(', ')) : 'All clear'}</button>`;
+    return;
+  }
   const gridPill = d.grid_state
     ? `<span class="gl-storm-pill ${offGrid ? 'active' : 'clear'}" title="${esc(d.grid_reason)}">${offGrid ? 'Off grid' : 'On grid'}</span>`
     : '';
@@ -2982,24 +3186,19 @@ function renderFlow(f, bypassActive, house, d) {
     ? faceLine('pump', 80, 108, 22, 52, 40, 'middle', 22, '#8FB8DE', `${evKw.toFixed(1)} kW`) + faceLine('pump', 80, 108, 58, 84, 40, 'middle', 16, '#D9D3C9', perHour === null ? '' : `£${perHour.toFixed(2)}/h`)
     : faceLine('pump', 80, 108, 26, 52, 40, 'middle', 16, '#D9D3C9', 'READY', ' letter-spacing="1"') + faceLine('pump', 80, 108, 58, 82, 40, 'middle', 15, '#A5C48F', cheapAt === 'now' ? 'cheap now' : cheapAt.replace('from ', ''));
   // On a phone the floating figures would shrink to nothing: the picture is
-  // cropped to the station itself and the figures go in a grid below it.
-  const phone = window.innerWidth < 700;
+  // full width and the figures go in a grid below it.
+  const phone = isPhone();
   const bb = house.bbox || [0, 0, IW, IH];
   if (phone) {
     const dots = items.map((it) => { const [ax, ay] = at(A[it.k]); return `<circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="${on[it.k] ? 11 : 9}" fill="${col[it.k]}" stroke="#141311" stroke-width="3" opacity="${on[it.k] ? 1 : 0.6}"/>`; }).join('');
-    // Tight round the station itself: the pole and the price sign sit far
-    // out at the sides, and the figures and the price tiles below say what
-    // they would.
-    const pts = [...items.filter((it) => it.k !== 'grid').map((it) => at(A[it.k])), ...((house.faces || {}).pump || []).map(at)];
-    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-    const x0 = Math.max(bb[0], Math.min(...xs) - 200), x1 = Math.min(bb[2], Math.max(...xs) + 230);
-    const y0 = Math.max(bb[1], Math.min(...ys) - 50), y1 = Math.min(bb[3], Math.max(...ys) + 170);
-    const vbP = [x0, y0, x1 - x0, y1 - y0].map((v) => v.toFixed(0)).join(' ');
+    // The whole picture, edge to edge, trimmed a little top and bottom.
+    const trim = (bb[3] - bb[1]) * 0.06;
+    const vbP = [bb[0], bb[1] + trim, bb[2] - bb[0], bb[3] - bb[1] - 2 * trim].map((v) => v.toFixed(0)).join(' ');
     const cells = items.map((it) => `<div class="flow-cell"><div class="lbl"><i style="background:${col[it.k]}"></i>${esc(it.cap)}</div><div class="val num" style="color:${on[it.k] ? 'var(--ink)' : 'var(--dim)'}">${it.val}</div>${it.sub ? `<div class="lbl" style="color:${on[it.k] ? col[it.k] : 'var(--dim)'}">${esc(it.sub)}</div>` : ''}</div>`).join('');
     return `<div class="flow-wrap"><div class="flow-box"><svg class="flow-svg" viewBox="${vbP}" role="img" aria-label="Where the power is coming from and going to right now, drawn as a forecourt">
       <defs><filter id="flowGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
       <image href="assets/house.webp?v=${house.v}" x="0" y="${TOPBAND}" width="${IW}" height="${IH}"/>
-      ${pump}${wireEls}${dots}</svg></div></div>
+      ${sign}${pump}${wireEls}${dots}</svg></div></div>
       <div class="flow-grid">${cells}</div>${f.ev_protected ? '<div style="text-align:center;color:var(--violet);font-size:13px;margin-top:8px">EV/PV Bypass: battery locked while the car charges</div>' : ''}`;
   }
   const ext = [bb[0], bb[1] + TOPBAND, bb[2], bb[3] + TOPBAND];
@@ -3260,9 +3459,9 @@ function renderAuthoSolar(a) {
   const days = [...new Set(Object.values(up).flatMap((v) => Object.keys(v || {})))].sort().slice(0, 3);
   const n = (v) => v == null ? '<span style="color:var(--dim)">-</span>' : Number(v).toFixed(1);
   const dayName = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
-  const upcoming = days.length ? `<table class="gl-plan"><tr><th>Day</th>${AUTHO_SOURCES.map(([, l]) => `<th>${l}</th>`).join('')}<th>Autho Solar range</th></tr>
+  const upcoming = days.length ? `<div style="overflow-x:auto"><table class="gl-plan"><tr><th>Day</th>${AUTHO_SOURCES.map(([, l]) => `<th>${l}</th>`).join('')}<th>Autho Solar range</th></tr>
     ${days.map((d) => `<tr><td>${esc(dayName(d))}</td>${AUTHO_SOURCES.map(([k]) => `<td>${n((up[k] || {})[d])} kWh</td>`).join('')}
-      <td>${n((up.autho_p10 || {})[d])} to ${n((up.autho_p90 || {})[d])} kWh</td></tr>`).join('')}</table>` : '<div class="gl-sub">No forecasts yet.</div>';
+      <td>${n((up.autho_p10 || {})[d])} to ${n((up.autho_p90 || {})[d])} kWh</td></tr>`).join('')}</table></div>` : '<div class="gl-sub">No forecasts yet.</div>';
 
   // Scoreboard.
   const sm = a.summary || {};
@@ -4818,7 +5017,7 @@ function renderSupplierBill(b) {
   const pct = v => (v === null || v === undefined) ? '' : ` (${v > 0 ? '+' : ''}${Number(v).toFixed(0)}%)`;
   const kwh = v => (v === null || v === undefined) ? '-' : `${Number(v).toFixed(0)}`;
   const diffColor = v => (v === null || v === undefined) ? 'var(--dim)' : (Math.abs(v) <= 5 ? 'var(--green)' : 'var(--amber)');
-  const basis = [f.meter_days ? `${f.meter_days} day${f.meter_days === 1 ? '' : 's'} from the smart meter` : '',
+  const basis = [Number(f.meter_days) >= 0.5 ? `${f.meter_days} day${f.meter_days === 1 ? '' : 's'} from the smart meter` : '',
                  f.estimated_days ? `${f.estimated_days} from GridLock's own count (the supplier publishes a day or two behind)` : '',
                  f.projected_days ? `${f.projected_days} still to come at the recent £${Number(f.average_daily_usage).toFixed(2)} a day` : '']
                 .filter(Boolean).join(', ');
@@ -5111,6 +5310,232 @@ function renderSavingSessions(joined, available) {
   }
   return parts.join('');
 }
+// ---- Phone pages: Now, Plan, Heat and More ----
+const PH_CHEV = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="var(--dim)" stroke-width="1.6" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg>';
+const PH_NEXT = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="var(--dim)" stroke-width="1.6" aria-hidden="true"><path d="M4 2l4 4-4 4"/></svg>';
+const phOpen = new Set();   // open steps and folds, kept across refreshes
+const phFig = (lbl, val, color, sub) => `<div class="ph-fig"><div class="lbl">${lbl}</div><div class="val num"${color ? ` style="color:${color}"` : ''}>${val}</div>${sub ? `<div class="lbl">${sub}</div>` : ''}</div>`;
+const phGbp = (v) => { const x = Number(v) || 0; return `${x <= -0.005 ? '-' : ''}£${Math.abs(x).toFixed(2)}`; };
+const phFold = (key, title, body) => `<details class="ph-fold" ${phOpen.has(key) ? 'open' : ''} ontoggle="phToggle('${key}', this.open)"><summary>${title}</summary>${body}</details>`;
+const phSub = (pages) => `<div class="ph-sub">${pages.map(([t, l]) => `<button class="${t === currentTab ? 'active' : ''}" data-sub="${t}" onclick="selectTab('${t}')">${l}</button>`).join('')}</div>`;
+function phToggle(key, open) { if (open) phOpen.add(key); else phOpen.delete(key); }
+// The plan's half-hours as steps: runs of the same action, with where the
+// battery starts and ends (a row's soc_pct is the end of its half-hour).
+function phoneSteps(d) {
+  const rows = planRowObjects(d.plan_table), cheapP = Number(d.cheap_rate_p) || 10, out = [];
+  rows.forEach((r, i) => {
+    const a = fcAction(r.action), last = out[out.length - 1];
+    if (last && last.a.label === a.label) last.rows.push(r);
+    else out.push({ a, i, rows: [r], from: i ? Number(rows[i - 1].soc_pct) : Number(d.soc) });
+  });
+  return out.map((s, k) => {
+    const n = s.rows.length, prices = s.rows.map(r => Number(r.import_p));
+    const from = Math.round(s.from), to = Math.round(Number(s.rows[n - 1].soc_pct));
+    const lo = Math.min(...prices), hi = Math.max(...prices), cheap = hi <= cheapP;
+    const at = hi - lo < 0.05 ? `${lo.toFixed(1)}p` : `${lo.toFixed(1)}p to ${hi.toFixed(1)}p`;
+    const key = s.a.key, filling = key === 'eco' && to > from + 1;
+    const title = key === 'eco' ? (filling ? 'Solar runs the house' : 'Use the battery') : key === 'charge' ? 'Charge from the grid'
+      : key === 'hold' ? (cheap ? 'House on the cheap rate' : 'House on the grid') : key === 'export' ? 'Sell to the grid' : s.a.label;
+    const soc = Math.abs(to - from) < 1 ? `battery held at ${to}%` : `${from}% ${to > from ? 'up' : 'down'} to ${to}%`;
+    const grid = s.rows.some(r => Number(r.grid_kwh) > 0.005);
+    const color = key === 'eco' ? 'var(--violet)' : ['forced', 'storm', 'rota'].includes(key) ? 'var(--red)' : ['export', 'axle'].includes(key) ? 'var(--green)' : 'var(--cyan)';
+    return { ...s, k, title, soc, color, filling, sub: `${soc}${grid ? `, at ${at}` : ''}`, at, start: String(s.rows[0].slot), end: s.i + n < rows.length ? String(rows[s.i + n].slot) : null,
+      cost: s.rows.reduce((t, r) => t + (Number(r.cost_delta_p) || 0), 0) / 100 };
+  });
+}
+const phTime = (slot) => String(slot).split(' ').pop(), phDay = (slot) => String(slot).split(' ')[0];
+// When a half-hour ends, "Thu 12:30" to "Thu 13:00" (midnight is the next day).
+function phSlotEnd(slot) {
+  const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], [h, m] = phTime(slot).split(':').map(Number), t = h * 60 + m + 30;
+  const day = t >= 1440 ? days[(days.indexOf(phDay(slot)) + 1) % 7] : phDay(slot);
+  return `${day} ${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+}
+// Battery over the plan, the cheap hours shaded.
+function phoneSocChart(d, height) {
+  const rows = planRowObjects(d.plan_table), n = rows.length, cheapP = Number(d.cheap_rate_p) || 10;
+  if (n < 2) return '<div class="ph-dim">Waiting for the first plan.</div>';
+  // One point per half-hour edge: now, then the end of each half-hour.
+  const soc = [Number(d.soc), ...rows.map(r => Number(r.soc_pct))].map(v => Math.max(0, Math.min(100, v || 0)));
+  const x = (i) => i / n * 100, path = soc.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(2)},${(96 - v * 0.8).toFixed(1)}`).join(' ');
+  const bands = [];
+  rows.forEach((r, i) => {
+    if (Number(r.import_p) > cheapP) return;
+    const last = bands[bands.length - 1];
+    if (last && last.e === i) { last.e = i + 1; last.p = Math.min(last.p, Number(r.import_p)); } else bands.push({ s: i, e: i + 1, p: Number(r.import_p) });
+  });
+  // Times where the cheap hours start and end, dropped where they'd touch.
+  const marks = [[0, 'Now']];
+  bands.forEach(b => [b.s, b.e].forEach(i => { if (i > 0 && i < n) marks.push([i, phTime(rows[i].slot)]); }));
+  const keep = marks.filter(([i], k) => (!k || i - marks[k - 1][0] >= n * 0.13) && i <= n * 0.8);
+  const ticks = keep.map(([i, l]) => `<span style="left:${x(i).toFixed(2)}%${i ? ';transform:translateX(-50%)' : ''}">${esc(l)}</span>`).join('')
+    + `<span style="right:0">${esc(phSlotEnd(rows[n - 1].slot))}</span>`;
+  return `<div class="ph-row"><b>Battery, next ${Math.round(n / 2)} hours</b>${bands.length ? '<span>blue is the cheap rate</span>' : ''}</div>
+    <div class="ph-chart" style="height:${height}px" role="img" aria-label="Planned battery level over the next ${Math.round(n / 2)} hours">
+      ${bands.map(b => `<div class="ph-band" style="left:${x(b.s)}%;width:${x(b.e - b.s)}%"></div>`).join('')}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="${path} L100,100 L0,100 Z" fill="var(--violet)" fill-opacity=".2"/><path d="${path}" fill="none" stroke="var(--violet)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+      ${bands.filter(b => b.e - b.s >= n * 0.09).map(b => `<div class="ph-bandl num" style="left:${x(b.s)}%">${b.p.toFixed(1)}p</div>`).join('')}
+    </div><div class="ph-ticks num">${ticks}</div>`;
+}
+function phoneNow(d) {
+  const steps = phoneSteps(d), cur = steps[0], next = steps[1], state = String(d.state || ''), f = d.flow || {};
+  // Plain words only when the engine is doing what the plan's first step
+  // says; anything else (storm, off grid, an error) keeps its own words.
+  const until = cur ? (cur.end ? `until ${phTime(cur.end)}${phDay(cur.end) !== phDay(cur.start) ? ` ${esc(phDay(cur.end))}` : ''}` : 'for the whole plan') : '';
+  const known = cur && ((state === 'Self Consumption' && cur.a.key === 'eco') || (state === 'Bypass' && cur.a.key === 'hold') || (state === 'Charging' && cur.a.key === 'charge'));
+  const head = !known ? esc(state) : cur.a.key === 'eco' ? `${f.battery_charging ? 'Running on solar' : 'On the battery'} ${until}`
+    : cur.a.key === 'charge' ? `Charging ${until}` : `On the grid ${until}, saving the battery`;
+  const sub = !known ? esc(d.reason || '') : next ? `Then: ${next.title.charAt(0).toLowerCase() + next.title.slice(1)}, ${next.sub}.` : esc(d.reason || '');
+  const week = d.savings_week, hours = Math.round(planCol(d.plan_table, 'slot').length / 2);
+  return `<h1 class="ph-head">${head}</h1><div class="ph-dim">${sub}</div>
+    ${isBypass(state) ? `<div class="gl-bypass-banner" style="margin:12px 0 0">Bypass on: ${esc(d.reason)}</div>` : ''}
+    ${renderFlow(d.flow, isBypass(state), d.house, d)}
+    <div style="padding:12px 0 8px">${phoneSocChart(d, 90)}<div class="ph-dim" style="font-size:13px;margin-top:2px">${Math.round(d.soc)}% now, target ${Math.round(d.target)}%</div></div>
+    <div class="ph-figs">
+      ${phFig('Import', `${Number(d.import_p).toFixed(1)}p`, Number(d.import_p) <= Number(d.cheap_rate_p) ? 'var(--cyan)' : 'var(--amber)')}
+      ${phFig('Export', `${Number(d.export_p).toFixed(1)}p`)}
+      ${phFig('Today net', phGbp(d.net_today), Number(d.net_today) <= 0 ? 'var(--green)' : '')}
+      ${phFig('Saved, 7 days', week === null || week === undefined ? 'learning' : phGbp(week), 'var(--green)')}
+      ${phFig(`Plan, ${hours} h`, phGbp(d.plan_cost_24h))}
+      ${phFig('Solar today', `${Number(d.solar_today_kwh || 0).toFixed(1)} kWh`)}
+      ${phFig('Best tariff', `<span style="font:500 14px var(--sans)">${esc(d.best_tariff || '-')}</span>`)}
+      ${phFig('Car charging planned', `${(Number(d.ev_planned_kwh) || 0).toFixed(1)} kWh`)}
+    </div>
+    ${(d.evs || []).map(v => `<div class="ph-car">${renderEvTiles([v], d.ev_charge_assist)}</div>`).join('')}
+    ${renderLoadManagement(d.load_mgmt)}
+    ${renderEvHistory(d.evs)}`;
+}
+function phoneSlots(rows) {
+  return `<table class="ph-slots"><tr><th>Slot</th><th>Price</th><th>House</th><th>Grid</th><th>Battery</th><th>Cost</th></tr>${rows.map(r => {
+    const tags = [Number(r.dispatch) > 0.5 ? `Car ${Number(r.ev_kwh).toFixed(1)} kWh` : '', Number(r.saving_session) > 0.5 ? 'Saving session' : '',
+      Number(r.free_electricity) > 0.5 ? 'Free electricity' : Number(r.power_up_session) > 0.5 ? 'Power Up' : ''].filter(Boolean);
+    return `<tr><td>${esc(phTime(r.slot))}</td><td>${Number(r.import_p).toFixed(1)}p</td><td>${Number(r.load_kwh).toFixed(1)}</td><td>${Number(r.grid_kwh).toFixed(1)}</td><td>${Math.round(Number(r.soc_pct))}%</td><td>${Number(r.cost_delta_p).toFixed(0).replace('-0', '0')}p</td></tr>${tags.length ? `<tr class="tag"><td colspan="6">${tags.join(', ')}</td></tr>` : ''}`;
+  }).join('')}</table>`;
+}
+function phonePlan(d) {
+  const steps = phoneSteps(d), n = planCol(d.plan_table, 'slot').length;
+  if (!steps.length) return '<h1 class="ph-head">Waiting for the first plan</h1><div class="ph-dim">It is worked out every 5 minutes.</div>';
+  const modes = [['eco', 'Eco'], ['balanced', 'Balanced'], ['max_profit', 'Max profit']];
+  const active = d.mode_override && d.mode_override !== 'auto' ? d.mode_override : d.mode_active;
+  let day = null;
+  const list = steps.map(s => {
+    const dn = phDay(s.start), head = dn !== day ? `<div class="ph-day">${esc(dn)}${phDateOf(dn)}</div>` : '';
+    day = dn;
+    const key = s.k ? `step ${s.start}` : 'step now';
+    return `${head}<details class="ph-step" ${phOpen.has(key) ? 'open' : ''} ontoggle="phToggle('${esc(key)}', this.open)"><summary><span class="bar" style="background:${s.color}"></span><span class="when num">${s.k ? esc(phTime(s.start)) : 'Now'}</span><span class="what">${esc(s.title)}<small>${esc(s.sub)}</small></span><span class="num" style="color:${s.cost < -0.005 ? 'var(--green)' : s.cost < 0.005 ? 'var(--dim)' : 'var(--ink)'}">${phGbp(s.cost)}</span>${PH_CHEV}</summary>${phoneSlots(s.rows)}</details>`;
+  }).join('');
+  return `<h1 class="ph-head">${phGbp(d.plan_cost_24h)} for the next ${Math.round(n / 2)} hours</h1>
+    ${d.plan_summary ? `<div class="ph-dim">${esc(d.plan_summary)}</div>` : ''}
+    <div class="gl-segmented" style="margin:14px 0">${modes.map(([v, l]) => `<button class="gl-seg-btn${v === active ? ' active' : ''}" data-mode="${v}" onclick="setMode('${v}')">${l}</button>`).join('')}</div>
+    <div class="ph-sec" style="padding-bottom:0">${phoneSocChart(d, 100)}</div>
+    ${list}
+    <div style="border-bottom:1px solid var(--line);margin-bottom:18px">
+    ${phFold('table', 'Every half-hour, all figures', `<div class="gl-scroll">${renderPlanTable(d.plan_table, { cheapP: d.cheap_rate_p })}</div>`)}
+    ${phFold('legend', 'What the actions mean', actionLegendHtml())}
+    <button class="ph-link" onclick="downloadPlanCsv()">Download CSV</button></div>`;
+}
+// The plan's day names as dates, DD-MM-YYYY: it never reaches a week ahead.
+function phDateOf(dayName) {
+  for (let i = 0; i < 7; i++) {
+    const t = new Date(); t.setDate(t.getDate() + i);
+    if (t.toLocaleDateString('en-GB', { weekday: 'short' }) === dayName) return ` ${ukDate(t)}`;
+  }
+  return '';
+}
+function ukDate(x) {
+  const t = typeof x === 'string' ? new Date(`${x.slice(0, 10)}T12:00:00`) : x;
+  return Number.isNaN(t.getTime()) ? String(x) : `${String(t.getDate()).padStart(2, '0')}-${String(t.getMonth() + 1).padStart(2, '0')}-${t.getFullYear()}`;
+}
+// Heat on a phone needs the 24 hour plan and its reasons; without them the
+// full page is shown instead (null).
+function phoneHeat(d) {
+  const z = (d.thermal_zones || []).find(x => x.target_editable && !x.dhw);
+  const why = z && gwHasSchedule(d) ? gwWhy(z, d) : null;
+  if (!why) return null;
+  const f = z.flow, hp = z.hp || {}, c = z.control || {}, tank = (d.thermal_zones || []).find(x => x.dhw), plan = f.plan;
+  const deg = (v, dp = 1) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) ? '-' : `${Number(v).toFixed(dp)}°`;
+  const shs = d.space_heating_settings || {}, follow = shs.target_temp_entity || '', live = Number(z.target_temp);
+  const target = follow ? (pendingTarget ?? live) : Number(shs.target_temp ?? z.target_temp);
+  const applying = Math.abs(target - live) > 0.05;
+  const doing = hpDoing(z), hz = Number(hp.compressor_hz), fault = hpFault(d);
+  const fixes = (c.blocked_items || []).map(b => `<button class="gl-btn-sm" onclick="fixRequirement('${esc(b.entity)}', '${esc(b.state)}')">Fix: ${esc(b.entity.split('.').pop().replace(/^loft_heatpump_controller_/, '').replace(/_/g, ' '))} to ${esc(b.state)}</button>`).join('');
+  const pause = c.pause_helper ? (c.paused && d.gridwarm_control_mode === 'active'
+    ? `<button class="gl-btn-sm" onclick="setGridwarmPause('${c.pause_helper}', false)">Resume</button>`
+    : `<button class="gl-btn-sm" onclick="setGridwarmPause('${c.pause_helper}', true)">Pause</button>`) : '';
+  // One bar for what it did and one for what it will do, 24 hours each.
+  const slot = plan.length > 1 ? new Date(plan[1].x) - new Date(plan[0].x) : 1800000, t0 = new Date(plan[0].x).getTime();
+  const now = Date.now(), DAY = 86400000, cheapP = Number(d.cheap_rate_p) || 10;
+  const lane = (runs, from) => runs.map(r => ({ ...r, s: Math.max(r.s, from), e: Math.min(r.e, from + DAY) })).filter(r => r.e > r.s)
+    .map(r => `<div class="ph-run" title="${esc(r.t)}, ${gwHhmm(r.s)} to ${gwHhmm(r.e)}" style="left:${((r.s - from) / DAY * 100).toFixed(2)}%;width:max(2px, ${((r.e - r.s) / DAY * 100).toFixed(2)}%);background:${r.c}"></div>`).join('');
+  const ticks = (from) => { let o = ''; for (let t = Math.ceil(from / 3600000) * 3600000; t < from + DAY; t += 3600000) { const x = (t - from) / DAY * 100; if (new Date(t).getHours() % 6 === 0) o += `<span style="left:${x.toFixed(2)}%;${x > 93 ? 'transform:translateX(-100%)' : x > 5 ? 'transform:translateX(-50%)' : ''}">${gwHhmm(t)}</span>`; } return `<div class="ph-ticks num">${o}</div>`; };
+  const runs = (test, t, col) => gwRuns(plan, test).map(r => ({ s: t0 + r.start * slot, e: t0 + r.end * slot, t, c: col }));
+  const past = gwPastRuns(d, now - DAY, now), mark = (rs, t, col) => rs.map(r => ({ ...r, t, c: col }));
+  const key = `<div class="ph-key"><span><i style="background:var(--green)"></i>Heating</span><span><i style="background:var(--violet)"></i>Hot water</span>${past.tbh.length ? '<span><i style="background:var(--red)"></i>Immersion</span>' : ''}<span><i style="background:var(--cyan)"></i>Cheap rate</span></div>`;
+  const temps = plan.map(p => Number(p.temp)), saved = Number(z.predicted_cost_today_baseline) - Number(z.predicted_cost_today);
+  const w = (tank && tank.dhw) || {}, lg = w.legionella || {};
+  const tankSub = w.status === 'waiting' && w.window_start ? `next run ${gwHhmm(w.window_start)}` : w.status === 'skipped' ? 'covers today' : '';
+  const rooms = (d.room_valves || []).length;
+  return `<div style="margin-top:-10px">${renderWhy(why)}</div>
+    ${c.blocked && c.blocked.length ? `<div class="ph-dim" style="color:var(--amber)">${esc(c.blocked.join(', '))}</div>` : ''}
+    ${fault ? `<div class="ph-dim" style="color:var(--red)">Heat pump fault ${esc(fault.code)}: ${esc(fault.text)}</div>` : ''}
+    ${fixes ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">${fixes}</div>` : ''}
+    <div class="ph-temp"><div><div class="lbl">${z.rooms_averaged ? `House, ${Math.round(Number(z.rooms_averaged))} rooms` : 'House'} now</div>
+        ${z.current_temp === null || z.current_temp === undefined ? '<div class="tgt" style="color:var(--amber)">no reading</div>' : `<div class="big num">${deg(z.current_temp)}</div>`}
+        <div class="lbl">${z.reading_from_fallback ? '<span style="color:var(--amber)">from the backup sensor</span>' : Math.abs(why.perHour) >= 0.005 ? `${why.perHour > 0 ? 'warming' : 'cooling'} ${Math.abs(why.perHour).toFixed(2)}° an hour` : '&nbsp;'}</div></div>
+      <div><div class="lbl">Target</div><div class="tgt num gl-target-val">${Number(target).toFixed(1)}°C</div>
+        <span class="gl-stepper"><button aria-label="0.5 °C cooler" onclick="setZoneTargetTo((pendingTarget ?? ${target}) - 0.5)">−</button><button aria-label="0.5 °C warmer" onclick="setZoneTargetTo((pendingTarget ?? ${target}) + 0.5)">+</button></span></div></div>
+    <div class="ph-dim" style="font-size:13px;margin:0 0 12px">${applying ? '<span style="color:var(--amber)">Applying, GridWarm plans again within 30 seconds.</span> ' : ''}Stops at ${deg(f.why.stop_at)}, restarts below ${deg(f.why.target)}.${follow ? ` Set on ${esc(follow.split('.').pop().replace(/_/g, ' '))}, its dial or app changes it too.` : ''}</div>
+    <div class="ph-figs">
+      ${phFig('Outside', deg(z.external_temp))}
+      ${tank ? phFig('Hot water', deg(tank.current_temp, 0), '', tankSub) : ''}
+      ${phFig('Heat pump', hz > 5 ? `${Math.round(hz)} Hz` : 'Off', hz > 5 ? '' : 'var(--dim)', hz > 5 ? `${doing ? esc(doing.label.toLowerCase()) : ''}, ${Number(hp.thermal_kw || 0).toFixed(1)} kW` : '')}
+      ${phFig('Water out', deg(hp.flow_temp, 0), '', `back at ${deg(hp.return_temp, 0)}`)}
+      ${phFig('Pump setting', deg(hp.flow_setpoint_live ?? c.flow_setpoint, 0))}
+      ${phFig('COP, 7 days', (z.cop_breakdown || {}).week ? Number(z.cop_breakdown.week).toFixed(1) : '-')}
+    </div>
+    <div class="ph-sec"><div class="ph-row" style="margin-bottom:6px"><b>Next 24 hours</b></div>${key}
+      <div class="ph-lane">${lane([...runs(p => Number(p.heat_kwh) > 0.001, 'Heating', 'var(--green)'), ...runs(p => p.hot_water === 'yes', 'Hot water', 'var(--violet)')], now)}</div>
+      <div class="ph-lane">${lane(runs(p => Number(p.price) <= cheapP, 'Cheap rate', 'var(--cyan)'), now)}</div>${ticks(now)}
+      ${past.known ? `<div class="ph-row" style="margin-top:10px"><b>Last 24 hours</b></div>
+      <div class="ph-lane" style="opacity:.75">${lane([...mark(past.heat, 'Heating', 'var(--green)'), ...mark(past.dhw, 'Hot water', 'var(--violet)'), ...mark(past.tbh, 'Immersion', 'var(--red)')], now - DAY)}</div>${ticks(now - DAY)}` : ''}
+      ${lg.next_due ? `<div class="ph-dim" style="font-size:13px">Legionella run next due ${ukDate(new Date(lg.next_due))}.</div>` : ''}</div>
+    <div class="ph-figs">
+      ${phFig('Heat, 24 h', `${Number(f.plan_heat_kwh_today).toFixed(1)} kWh`)}
+      ${phFig('Electricity', `${Number(f.plan_elec_kwh_today).toFixed(1)} kWh`)}
+      ${phFig('Cost', phGbp(f.plan_cost_today))}
+      ${phFig('House will be', `${deg(Math.min(...temps))} to ${deg(Math.max(...temps))}`)}
+      ${Number.isFinite(saved) && saved > 0.005 ? phFig('Saved', phGbp(saved), 'var(--green)', 'against holding the target') : ''}
+    </div>
+    ${rooms ? renderRoomValves(d.room_valves) : '<div style="border-top:1px solid var(--line)"></div>'}
+    ${renderHeatpumpSummary(d)}
+    ${renderPlanTrust(z, d)}
+    <div class="gl-h" style="margin-top:20px">Control</div>
+    ${renderGridwarmModeToggle(d.gridwarm_control_mode)}
+    <div class="ph-dim" style="font-size:13px;margin-bottom:10px">Read only just predicts; Active sends the commands.</div>
+    ${pause ? `<div class="ph-row" style="align-items:center;padding:4px 0"><span style="color:var(--ink)">House heating</span>${pause}</div>` : ''}
+    ${tank ? `<div class="ph-row" style="align-items:center;padding:4px 0"><span style="color:var(--ink)">Hot water</span>${phoneTankButtons(tank, d)}</div>` : ''}`;
+}
+function phoneTankButtons(tank, d) {
+  const c = tank.control || {};
+  const fixes = (c.blocked_items || []).map(b => `<button class="gl-btn-sm" onclick="fixRequirement('${esc(b.entity)}', '${esc(b.state)}')">Fix: ${esc(b.entity.split('.').pop().replace(/^loft_heatpump_controller_/, '').replace(/_/g, ' '))} to ${esc(b.state)}</button>`).join('');
+  const paused = c.paused && d.gridwarm_control_mode === 'active';
+  return `<div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end">${fixes}${c.pause_helper ? `<button class="gl-btn-sm" onclick="setGridwarmPause('${c.pause_helper}', ${!paused})">${paused ? 'Resume' : 'Pause'}</button>` : ''}</div>`;
+}
+function phoneMore(d) {
+  const link = (tab, title, sub) => `<button class="ph-link" onclick="selectTab('${tab}')"><span>${title}<small>${sub}</small></span>${PH_NEXT}</button>`;
+  const log = (d.log_entries || [])[0];
+  return `<div class="ph-group" style="padding-top:0">Energy</div>
+    ${link('forecast', 'Forecast', 'prices, battery, solar and power cut watches')}
+    ${link('solar', 'Solar', `${Number(d.solar_today_kwh || 0).toFixed(1)} kWh today, ${Number(d.solar_tomorrow_kwh || 0).toFixed(1)} kWh tomorrow`)}
+    <div class="ph-group">Home</div>
+    ${link('flex', 'Flex loads', 'appliances that run when power is cheap')}
+    ${(d.circuits || []).length ? link('circuits', 'Circuits', `${d.circuits.length} measured`) : ''}
+    <div class="ph-group">System</div>
+    ${link('log', 'Log', log ? `last: ${esc(log.state)}, ${esc(fmtTs(log.ts))}` : 'what changed, and why')}
+    ${link('notify', 'Notifications', 'alerts, evening summary, phone app')}
+    ${link('warranty', 'Warranty', 'battery and component cover')}
+    ${link('entities', 'Entities', 'what GridLock found in Home Assistant')}
+    <div class="ph-dim num" style="font-size:12px;border-top:1px solid var(--line);padding-top:12px;margin-top:0">GridLock ${esc(String(d.engine_version || ''))}</div>`;
+}
 const PAGE_VERSION = '__WEB_VERSION__';
 async function refresh() {
   let d;
@@ -5139,8 +5564,11 @@ async function refresh() {
     return;
   }
   renderHeaderRight(d);
+  const phone = isPhone(), heatPage = phone ? phoneHeat(d) : null;
+  const heatSub = phone && d.cop && d.cop.available ? [['gridwarm', 'Heating'], ['cop', 'Efficiency']] : null;
   document.getElementById('app').innerHTML = `
-    <div class="tab-page" data-tab="overview">
+    ${phone ? `<div class="tab-page" data-tab="more">${phoneMore(d)}</div>` : ''}
+    <div class="tab-page" data-tab="overview">${phone ? phoneNow(d) : `
       <div class="gl">
         <div class="gl-top">
           <span class="gl-state"><span class="gl-dot" style="background:${dotColor(d.state)}"></span>${d.state}</span>
@@ -5154,7 +5582,7 @@ async function refresh() {
           <div class="gl-tile" title="${d.savings_today === null || d.savings_today === undefined ? '' : `Today: £${Number(d.savings_today).toFixed(2)} · Month: £${Number(d.savings_month).toFixed(2)}`}"><div class="lbl">Saved (7d)</div>${d.savings_week === null || d.savings_week === undefined
             ? '<div class="val" style="color:var(--dim);font-size:14px">learning...</div>'
             : `<div class="val num" style="color:${Number(d.savings_week) >= 0 ? 'var(--green)' : 'var(--amber)'}">£${Number(d.savings_week).toFixed(2)}</div>`}${sparkline((d.daily_savings_history || []).slice(-14).map(p => p.saved), 'var(--green)')}</div>
-          <div class="gl-tile"><div class="lbl">Plan cost 24h</div><div class="val num" style="color:${Number(d.plan_cost_24h) <= 0 ? 'var(--green)' : 'var(--amber)'}">£${Number(d.plan_cost_24h).toFixed(2)}</div>${sparkline(planCol(d.plan_table, 'total_gbp'), 'var(--cyan)')}</div>
+          <div class="gl-tile"><div class="lbl">Plan cost ${Math.round(planCol(d.plan_table, 'slot').length / 2)}h</div><div class="val num" style="color:${Number(d.plan_cost_24h) <= 0 ? 'var(--green)' : 'var(--amber)'}">£${Number(d.plan_cost_24h).toFixed(2)}</div>${sparkline(planCol(d.plan_table, 'total_gbp'), 'var(--cyan)')}</div>
           <div class="gl-tile"><div class="lbl">Best tariff</div><div class="val" style="font-size:16px">${d.best_tariff}</div></div>
           <div class="gl-tile"><div class="lbl">EV planned</div><div class="val num" style="color:var(--cyan)">${d.ev_planned_kwh} kWh</div></div>
           ${renderEvTiles(d.evs, d.ev_charge_assist)}
@@ -5178,9 +5606,9 @@ async function refresh() {
         ${d.plan_summary ? `<div class="gl-sub">${esc(d.plan_summary)}</div>` : ''}
         <div class="gl-scroll gl-scroll-mini">${renderPlanTable(d.plan_table, { limit: 8, cheapP: d.cheap_rate_p })}</div>
         <button class="gl-more-btn" onclick="selectTab('plan')">Full 48 h plan</button>
-      </div>
+      </div>`}
     </div>
-    <div class="tab-page" data-tab="plan">
+    <div class="tab-page" data-tab="plan">${phone ? phonePlan(d) : `
       <div class="gl-wrap">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
           <div class="gl-h" style="margin:0">30-minute action tape, full 48h plan</div>
@@ -5189,7 +5617,7 @@ async function refresh() {
         ${d.plan_summary ? `<div class="gl-sub">${esc(d.plan_summary)}</div>` : ''}
         ${actionLegendHtml()}
         <div class="gl-scroll">${renderPlanTable(d.plan_table, { cheapP: d.cheap_rate_p })}</div>
-      </div>
+      </div>`}
       <div class="gl-wrap">
         <div class="gl-h">Risk profile comparison</div>
         <div class="gl-sub">What each risk profile's own morning plan predicted the day would cost, added up over the last ${d.profile_comparison_days ? Math.round(d.profile_comparison_days) + ' days' : '28 days'}. These are the plans' own forecasts, not what actually happened: only the profile you run gets a real outcome. Days before 21 October 2026 are left out (their plans used a load forecast about 3 times too high).</div>
@@ -5211,7 +5639,7 @@ async function refresh() {
     <div class="tab-page" data-tab="flex">
       ${renderFlexLoads(d.flex_loads)}
     </div>
-    <div class="tab-page" data-tab="cop">
+    <div class="tab-page" data-tab="cop">${heatSub ? phSub(heatSub) : ''}
       ${renderCop(d.cop)}
     </div>
     <div class="tab-page" data-tab="notify">
@@ -5220,12 +5648,12 @@ async function refresh() {
         <div class="gl-sub">The GridLock app talks to GridLock directly, not through Home Assistant. Pair it with this address and key. Anyone with the key can see and control GridLock from your network, so keep it to yourself.</div>
         <div id="app-pairing" class="gl-sub" style="margin-top:8px"><button class="gl-btn-sm" onclick="showAppPairing()">Show address and key</button></div></div>
     </div>
-    <div class="tab-page" data-tab="billing">
+    <div class="tab-page" data-tab="billing">${phone ? phSub([['billing', 'Billing'], ['tariffs', 'Tariffs']]) : ''}
       <div class="gl-wrap">
         <div class="gl-h">Daily cost history</div>
         <div class="gl-sub">Real grid spend per day (last 28), green bars are days you netted a credit, amber are days you paid, companion to the Saved (7d) tile on Overview.</div>
         ${renderDailyCostChart(d.daily_cost_history)}
-        ${d.plan_accuracy ? `<div class="gl-sub" style="margin-top:10px">Plan accuracy (${esc(d.plan_accuracy.date)}): predicted <b style="color:var(--ink)">£${Number(d.plan_accuracy.forecast).toFixed(2)}</b>, actual <b style="color:var(--ink)">£${Number(d.plan_accuracy.actual).toFixed(2)}</b>, the plan's own morning forecast against what actually happened, no invented score.</div>` : ''}
+        ${d.plan_accuracy ? `<div class="gl-sub" style="margin-top:10px">Plan accuracy (${esc(ukDate(String(d.plan_accuracy.date)))}): predicted <b style="color:var(--ink)">£${Number(d.plan_accuracy.forecast).toFixed(2)}</b>, actual <b style="color:var(--ink)">£${Number(d.plan_accuracy.actual).toFixed(2)}</b>, the plan's own morning forecast against what actually happened, no invented score.</div>` : ''}
       </div>
       ${renderSupplierBill(d.supplier_bill)}
       <div class="gl-wrap">
@@ -5251,8 +5679,8 @@ async function refresh() {
         ${renderCircuitHistoryCharts(d.circuits, d.circuit_history)}
       </div>
     </div>
-    <div class="tab-page" data-tab="gridwarm">
-      <div class="gl-wrap">
+    <div class="tab-page" data-tab="gridwarm">${heatSub ? phSub(heatSub) : ''}
+      <div class="gl-wrap">${heatPage || `
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
           <div class="gl-h">GridWarm</div>
           ${renderGridwarmModeToggle(d.gridwarm_control_mode)}
@@ -5264,7 +5692,7 @@ async function refresh() {
         <div class="gl-h" style="margin-top:18px;font-size:13px">All zones</div>
         ${d.thermal_plan_summary ? `<div class="gl-sub" style="color:var(--ink)">${esc(d.thermal_plan_summary)}</div>` : ''}
         ${renderThermalZones(d.thermal_zones)}
-        ${renderHotWaterDraws(d.hot_water_draws)}`}
+        ${renderHotWaterDraws(d.hot_water_draws)}`}`}
         <div class="gw-folds"><div id="gl-sh-host">${d.space_heating_settings ? renderSpaceHeatingSettings(d.space_heating_settings) : ''}</div>
         <div id="gl-hw-host">${renderHotWaterSettings(d.hot_water_settings)}</div>
         ${renderHeatpumpDiagnostics(d.heatpump_diagnostics)}</div>
@@ -5273,7 +5701,7 @@ async function refresh() {
     <div class="tab-page" data-tab="warranty">
       ${renderWarranties(d.warranties)}
     </div>
-    <div class="tab-page" data-tab="tariffs">
+    <div class="tab-page" data-tab="tariffs">${phone ? phSub([['billing', 'Billing'], ['tariffs', 'Tariffs']]) : ''}
       <div class="gl-wrap">
         <div class="gl-h">Tariff comparison</div>
         <div class="gl-sub">Estimated cost over the same plan horizon, each tariff re-optimised under your active strategy (<b style="color:var(--ink)">${esc(d.mode_active)}</b>), not just today's rates re-applied to today's plan.</div>
@@ -5324,6 +5752,7 @@ async function refresh() {
   const hasGridwarm = !!(d.thermal_zones && d.thermal_zones.length) || !!d.space_heating_settings;
   fillGridwarmDatalists();
   document.getElementById('gl-nav-gridwarm').style.display = hasGridwarm ? '' : 'none';
+  document.getElementById('ph-tab-heat').style.display = hasGridwarm ? '' : 'none';
   document.getElementById('gl-nav-cop').style.display = (d.cop && d.cop.available) ? '' : 'none';
   if (!hasGridwarm && currentTab === 'gridwarm') {
     currentTab = 'overview';
@@ -5333,6 +5762,7 @@ async function refresh() {
 refresh();
 // No polling while the tab is hidden; catch up as soon as it's shown.
 setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+PHONE_MQ.addEventListener('change', refresh);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 </script>
 </body></html>
