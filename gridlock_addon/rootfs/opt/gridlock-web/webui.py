@@ -1457,22 +1457,42 @@ PAGE = r"""<!doctype html>
     /* The plan as steps */
     .ph-day { padding:14px 0 7px; font-weight:600; }
     .ph-step { margin:0 -16px; border-top:1px solid var(--line); }
-    .ph-step summary { display:flex; align-items:center; gap:12px; padding:9px 16px; min-height:56px; cursor:pointer; list-style:none; }
-    .ph-step summary::-webkit-details-marker { display:none; }
+    .ph-step > summary { display:flex; align-items:center; gap:12px; padding:9px 16px; min-height:56px; cursor:pointer; list-style:none; }
+    .ph-step > summary::-webkit-details-marker { display:none; }
     .ph-step[open] { background:var(--panel); }
     .ph-step .bar { flex:none; width:4px; height:36px; }
     .ph-step .when { flex:none; width:46px; }
     .ph-step .what { flex:1; min-width:0; font-weight:500; font-size:15px; }
     .ph-step .what small { display:block; font-weight:400; font-size:13px; color:var(--dim); }
-    .ph-step summary > svg { flex:none; }
-    .ph-step[open] summary > svg { transform:rotate(180deg); }
-    .ph-slots { width:100%; border-collapse:collapse; font-size:13px; font-family:var(--mono); }
-    .ph-slots th { font:400 12px var(--sans); color:var(--dim); }
-    .ph-slots th, .ph-slots td { padding:5px 0 5px 6px; text-align:right; white-space:nowrap; }
-    .ph-slots th:first-child, .ph-slots td:first-child { text-align:left; padding-left:32px; }
-    .ph-slots th:last-child, .ph-slots td:last-child { padding-right:16px; }
-    .ph-slots tr:last-child td { padding-bottom:12px; }
-    .ph-slots .tag td { font:400 12px var(--sans); color:var(--green); padding-top:0; }
+    .ph-step > summary > svg { flex:none; }
+    .ph-step[open] > summary > svg { transform:rotate(180deg); }
+    /* Any wide table: one line a row, tap for the rest (phoneTables) */
+    .pt { font-family:var(--mono); font-size:13px; }
+    .pt-line { display:grid; grid-template-columns:minmax(0,1.35fr) repeat(var(--n), minmax(0,1fr)) 12px; gap:0 8px; align-items:center; }
+    .pt-line > * { text-align:right; overflow-wrap:anywhere; }
+    .pt-line > :first-child { text-align:left; }
+    .pt-line > :first-child small { display:block; font:400 12px var(--sans); color:var(--green); }
+    .pt-line > svg { justify-self:end; }
+    .pt-line div:not(.gl-soc-mini), .pt-line .lbl { display:none; }
+    .pt-line .gl-soc-mini { justify-content:flex-end; }
+    .pt-line .gl-soc-mini span { font-size:13px !important; }
+    .pt-one .pt-line { grid-template-columns:minmax(0,1fr) auto 12px; }
+    .pt-one .pt-line > :first-child { font-family:var(--sans); }
+    .pt-head { font:400 12px var(--sans); color:var(--dim); padding:6px 0; }
+    .pt-row { border-top:1px solid var(--line); }
+    .pt > .pt-row:last-child { border-bottom:1px solid var(--line); }
+    #app .pt-row > .pt-line { min-height:44px; cursor:pointer; list-style:none; align-content:center; }
+    #app div.pt-row > .pt-line { cursor:default; }
+    .pt-row > .pt-line::-webkit-details-marker { display:none; }
+    .pt-row[open] > .pt-line svg { transform:rotate(180deg); }
+    .pt-row.is-total { font-weight:500; }
+    .pt-more { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px 16px; padding:4px 0 14px; }
+    .pt-more > div { overflow-wrap:anywhere; }
+    .pt-more > .wide { grid-column:1 / -1; }
+    .pt-more > div > small { display:block; font:400 12px var(--sans); color:var(--dim); }
+    .pt-more a { display:inline-flex; align-items:center; min-height:44px; }
+    .ph-step .pt { padding:0 16px 8px 32px; }
+    .ph-step .pt > .pt-row:last-child { border-bottom:0; }
     .ph-fold > summary { min-height:52px; display:flex; align-items:center; border-top:1px solid var(--line); font-weight:500; font-size:15px; cursor:pointer; }
 
     /* Heat */
@@ -1515,12 +1535,7 @@ PAGE = r"""<!doctype html>
     .gw-grid > div:empty { display:none; }
     .gw-ticks-abs span:nth-child(even) { display:none; }
 
-    /* Wide tables scroll inside the page and keep their first column */
-    .gl-scroll { max-height:none; }
-    table.gl-plan th:first-child, table.gl-plan td:first-child { position:sticky; left:0; background:var(--bg); z-index:2; padding-left:0; }
-    table.gl-plan th { background:var(--bg); }
-    table.gl-plan td div[style*="max-width:260px"] { min-width:220px; }
-    table.gl-plan td, table.gl-plan th { padding:9px 10px; }
+    .gl-scroll { max-height:none; overflow:visible; }
 
     /* Log, tariffs, circuits, entities: stacked instead of columns */
     .gl-log-row { display:grid; grid-template-columns:8px minmax(0,1fr) auto; gap:2px 10px; padding:11px 0; }
@@ -3402,7 +3417,7 @@ function renderEvHistory(evs) {
       <div class="sub">${n(y.kwh, 0)} kWh${y.miles ? ` · ${y.miles} miles` : ''}${y.p_per_mile != null ? ` · ${n(y.p_per_mile)}p/mile` : ''}</div></div>`).join('');
     return `<div class="gl-wrap"><div class="gl-h">${esc(v.name || 'Car')}: charging by month</div>
       <div class="gl-grid" style="margin-top:8px">${years}</div>
-      <div style="overflow-x:auto;margin-top:10px"><table class="gl-plan">
+      <div style="overflow-x:auto;margin-top:10px"><table class="gl-plan" data-ph="0,1,2,5">
         <tr><th>Month</th><th>Home charging</th><th>kWh</th><th>Per kWh</th><th>Miles</th><th>Per mile</th><th>Charges</th><th>Car says added</th></tr>${rows}</table></div>
       <div class="gl-sub" style="margin-top:6px">Home charging is what GridLock recorded at the charger, priced at the rate each half-hour was charged at.
         ~ marks a month before that started: the car's own energy-added figure at its average ${h.avg_p_per_kwh == null ? '' : `${n(h.avg_p_per_kwh)}p/kWh `}here.
@@ -3483,7 +3498,7 @@ function renderAuthoSolar(a) {
     const best = x.error_pct != null && Math.abs(x.error_pct) === Math.min(...errs);
     return `<td style="${best ? 'color:var(--green);font-weight:700' : ''}">${x.kwh.toFixed(1)} <span style="color:var(--dim)">(${x.error_pct == null ? '-' : (x.error_pct > 0 ? '+' : '') + x.error_pct.toFixed(0) + '%'})</span>${x.slot_error_pct != null ? `<div style="font-size:12px;color:var(--dim);font-weight:400">half-hours ${x.slot_error_pct.toFixed(0)}% out</div>` : ''}</td>`;
   };
-  const table = hist.length ? `<div style="overflow-x:auto"><table class="gl-plan"><tr><th>Day</th><th>Actual</th>${AUTHO_SOURCES.map(([, l]) => `<th>${l}</th>`).join('')}</tr>
+  const table = hist.length ? `<div style="overflow-x:auto"><table class="gl-plan" data-ph="0,1,3,4"><tr><th>Day</th><th>Actual</th>${AUTHO_SOURCES.map(([, l]) => `<th>${l}</th>`).join('')}</tr>
     ${hist.map((r) => `<tr><td>${esc(dayName(r.date))}</td><td><b>${r.actual_kwh.toFixed(1)}</b></td>${AUTHO_SOURCES.map(([k]) => cell(r, k)).join('')}</tr>`).join('')}</table></div>`
     : '<div class="gl-sub">The first scored day appears the morning after tomorrow: tonight at 21:00 GridLock records tomorrow\'s forecasts, and they are scored once tomorrow has happened. Today\'s chart below fills in as the day goes.</div>';
   return `${settings}
@@ -3715,7 +3730,7 @@ function copMonths(c) {
     <td class="num">${copN(y.heat_kwh, 0)}</td><td class="num">${copN(y.elec_kwh, 0)}</td><td></td>
     <td class="num">${copPounds(y.cost_p)}${y.cost_p != null && y.priced_months < y.months ? `<span class="lbl"> (${y.priced_months} month${y.priced_months === 1 ? '' : 's'} priced)</span>` : ''}</td>${hasLast ? '<td></td>' : ''}</tr>`).join('');
   return `<div class="cop-sec"><div class="cop-h">Month by month</div>
-    <div style="overflow-x:auto"><table class="gl-plan">
+    <div style="overflow-x:auto"><table class="gl-plan" data-ph="0,1,5,8">
       <tr><th>Month</th><th>COP</th><th></th><th>Heating</th><th>Hot water</th><th>Heat kWh</th><th>Elec kWh</th><th>Outside</th><th>Cost</th>${hasLast ? '<th>Same month last year</th>' : ''}</tr>${rows}${totals}</table></div>
     ${anyMeters ? `<div class="gl-sub" style="margin-top:6px">* from the heat pump meters' history before GridLock kept its own: no heating and hot water split, no prices.</div>` : ''}</div>`;
 }
@@ -3766,7 +3781,7 @@ function renderCop(c) {
       <div class="gw-folds">
         <details ${copDaysOpen ? 'open' : ''} ontoggle="copDaysOpen = this.open">
           <summary style="cursor:pointer;color:var(--ink);font-weight:600;margin-top:14px">All ${c.days.length} days <span class="lbl" style="font-weight:400;margin-left:8px">heat, electricity, outside, flow and hours run for each day</span></summary>
-          <div style="overflow-x:auto;margin-top:10px"><table class="gl-plan">
+          <div style="overflow-x:auto;margin-top:10px"><table class="gl-plan" data-ph="0,1,4,5">
             <tr><th>Day</th><th>COP</th><th>Heating</th><th>Hot water</th><th>Heat kWh</th><th>Elec kWh</th><th>Outside</th><th>Flow</th><th>Ran</th></tr>${rows}</table></div>
           <div class="gl-sub" style="margin-top:6px">The meters count whole kWh, so a single day's heating and hot water split is rough; weeks and months are solid. Faded days used under 3 kWh. Electricity includes an allowance for what the unit's meter misses: the indoor pump (${copN(cfg.pump_w, 0)} W while running) and standby (${copN(cfg.standby_w, 0)} W).</div>
         </details>
@@ -4113,7 +4128,7 @@ function renderPlanTable(table, opts) {
     const bypass = isBypass(r.action);
     const cls = [i === 0 ? 'is-now' : '', bypass ? 'is-bypass' : ''].filter(Boolean).join(' ');
     return `<tr class="${cls}">
-      <td>${esc(r.slot)}</td>
+      <td>${opts.slotCell ? opts.slotCell(r) : esc(r.slot)}</td>
       <td style="background:${heatColor(r.import_p, cheapP)}">${Number(r.import_p).toFixed(1)}p</td>
       <td style="background:${heatColor(r.export_p, cheapP)}">${Number(r.export_p).toFixed(1)}p</td>
       <td style="background:${magnitudeColor(r.pv_kwh, maxPv, true)}">${Number(r.pv_kwh).toFixed(2)}</td>
@@ -4131,7 +4146,7 @@ function renderPlanTable(table, opts) {
       <td>£${Number(r.total_gbp).toFixed(2)}</td>
     </tr>`;
   }).join('');
-  return `<table class="gl-plan">
+  return `<table class="gl-plan" data-ph="0,1,13,14">
     <tr><th>Slot</th><th>Import</th><th>Export</th><th>PV kWh</th><th>Load kWh</th><th title="Planned heat pump electricity, part of Load">of which HP</th>
         <th>Grid kWh</th><th>Charge kWh</th><th title="Battery kWh discharged this slot, self-consumption + export combined">Battery kWh</th>
         <th>Action</th>
@@ -4892,7 +4907,9 @@ function renderHeatpumpSummary(d) {
 function barAxisLabels(count, everyN, labelFor) {
   let cols = '';
   for (let i = 0; i < count; i++) {
-    cols += `<div class="gl-bar-axis-col">${i % everyN === 0 ? esc(labelFor(i)) : ''}</div>`;
+    // On a phone a label this near the right edge would be cut off.
+    const show = i % everyN === 0 && !(isPhone() && i && count - i < everyN);
+    cols += `<div class="gl-bar-axis-col">${show ? esc(labelFor(i)) : ''}</div>`;
   }
   return `<div class="gl-bar-axis">${cols}</div>`;
 }
@@ -5051,11 +5068,11 @@ function renderSupplierBill(b) {
       ${f.balance !== undefined ? `<div class="gl-tile"><div class="lbl">Balance now / after the charge</div><div class="val num">${gbp(f.balance)} / ${gbp(f.projected_balance)}</div></div>` : ''}
     </div>
     ${b.next_payment_date ? `<div class="gl-sub">Next direct debit: ${esc(fmtShortDate(String(b.next_payment_date).slice(0, 10)))}.</div>` : ''}
-    ${credits ? `<div style="overflow-x:auto;margin-top:8px"><table class="gl-plan"><tr><th>Credited</th><th>For</th><th>Where it shows</th><th style="text-align:right">Amount</th></tr>${credits}</table></div>` : ''}
+    ${credits ? `<div style="overflow-x:auto;margin-top:8px"><table class="gl-plan" data-ph="1,3"><tr><th>Credited</th><th>For</th><th>Where it shows</th><th style="text-align:right">Amount</th></tr>${credits}</table></div>` : ''}
     ${renderBillAudit(b)}
     <div class="gl-h" style="margin-top:16px">Past bills against GridLock</div>
     <div class="gl-sub">Each electricity charge your supplier posted, against the smart meter's half-hours priced at your tariff (smart-charge slots at off-peak) and GridLock's own estimate. GridLock counts import from the grid meter from 11 Dec 2026; before that it sampled grid power, which ran about 20% high, so those bills show "old count" rather than a false gap. kWh are the grid meter's against GridLock's count. Credits are what was posted during the period.</div>
-    <div style="overflow-x:auto;margin-top:8px"><table class="gl-plan">
+    <div style="overflow-x:auto;margin-top:8px"><table class="gl-plan" data-ph="0,1,2">
       <tr><th>Period</th><th style="text-align:right">Charged</th><th style="text-align:right">Meter</th><th style="text-align:right">GridLock</th><th style="text-align:right">GridLock vs bill</th><th style="text-align:right">Meter kWh</th><th style="text-align:right">GridLock kWh</th><th style="text-align:right">Credits</th><th></th></tr>
       ${periods}
     </table></div>
@@ -5404,12 +5421,71 @@ function phoneNow(d) {
     ${renderLoadManagement(d.load_mgmt)}
     ${renderEvHistory(d.evs)}`;
 }
-function phoneSlots(rows) {
-  return `<table class="ph-slots"><tr><th>Slot</th><th>Price</th><th>House</th><th>Grid</th><th>Battery</th><th>Cost</th></tr>${rows.map(r => {
-    const tags = [Number(r.dispatch) > 0.5 ? `Car ${Number(r.ev_kwh).toFixed(1)} kWh` : '', Number(r.saving_session) > 0.5 ? 'Saving session' : '',
-      Number(r.free_electricity) > 0.5 ? 'Free electricity' : Number(r.power_up_session) > 0.5 ? 'Power Up' : ''].filter(Boolean);
-    return `<tr><td>${esc(phTime(r.slot))}</td><td>${Number(r.import_p).toFixed(1)}p</td><td>${Number(r.load_kwh).toFixed(1)}</td><td>${Number(r.grid_kwh).toFixed(1)}</td><td>${Math.round(Number(r.soc_pct))}%</td><td>${Number(r.cost_delta_p).toFixed(0).replace('-0', '0')}p</td></tr>${tags.length ? `<tr class="tag"><td colspan="6">${tags.join(', ')}</td></tr>` : ''}`;
-  }).join('')}</table>`;
+// A step's half-hours: the full plan table, which phoneTables() turns into
+// lines. Anything out of the ordinary is named under the time.
+function phoneSlots(rows, d) {
+  if (!rows.length) return '';
+  const cols = d.plan_table.columns;
+  const slotCell = (r) => {
+    const tags = [Number(r.dispatch) > 0.5 ? 'car charging' : '', Number(r.saving_session) > 0.5 ? 'saving session' : '',
+      Number(r.free_electricity) > 0.5 ? 'free electricity' : Number(r.power_up_session) > 0.5 ? 'Power Up' : ''].filter(Boolean);
+    return `${esc(phTime(r.slot))}${tags.length ? `<small>${tags.join(', ')}</small>` : ''}`;
+  };
+  return renderPlanTable({ columns: cols, rows: rows.map(r => cols.map(c => r[c])) }, { cheapP: d.cheap_rate_p, slotCell });
+}
+// No sideways scrolling on a phone: every wide table becomes one line a row
+// with its main figures (data-ph lists those columns, the row's name first)
+// and the other columns unfold under it when tapped.
+function phoneTables(root) {
+  if (!isPhone()) return;
+  root.querySelectorAll('table.gl-plan, table.gridlock-plan').forEach((table, t) => {
+    const trs = [...table.rows], heads = [...trs[0].cells].map(c => c.textContent.trim());
+    const show = (table.dataset.ph || heads.map((_, i) => i).slice(0, 4).join()).split(',').map(Number);
+    const box = document.createElement('div'), page = (table.closest('.tab-page') || {}).dataset || {};
+    box.className = `pt${show.length === 2 ? ' pt-one' : ''}`;
+    box.style.setProperty('--n', show.length - 1);
+    const fill = (el, cell) => { el.append(...[...cell.childNodes].map(x => x.cloneNode(true))); if (cell.style.color) el.style.color = cell.style.color; return el; };
+    const line = (tag) => { const l = document.createElement(tag); l.className = 'pt-line'; return l; };
+    const head = line('div');
+    head.classList.add('pt-head');
+    show.forEach(i => { const c = document.createElement('span'); c.textContent = heads[i]; head.append(c); });
+    box.append(head);
+    trs.slice(1).forEach(tr => {
+      // By column, so a cell spanning two still lands under the right name.
+      const at = {}; let col = 0;
+      [...tr.cells].forEach(c => { at[col] = c; col += c.colSpan; });
+      const more = document.createElement('div');
+      more.className = 'pt-more';
+      heads.forEach((h, i) => {
+        const c = at[i];
+        // Already on the line, unless it has small print the line leaves out.
+        if (!c || (show.includes(i) && !c.querySelector('div:not([class])')) || c.classList.contains('cop-bar-cell')) return;
+        const txt = c.textContent.trim();
+        if (!txt || txt === '-') return;
+        const cell = document.createElement('div');
+        if (h) { const l = document.createElement('small'); l.textContent = h; cell.append(l); }
+        if (txt.length > 24) cell.className = 'wide';
+        const v = fill(document.createElement('div'), c);
+        cell.append(v); more.append(cell);
+      });
+      const folds = more.childElementCount > 0, row = document.createElement(folds ? 'details' : 'div'), l = line(folds ? 'summary' : 'div');
+      row.className = `pt-row${tr.classList.contains('cop-total') ? ' is-total' : ''}`;
+      if (tr.style.opacity) row.style.opacity = tr.style.opacity;
+      show.forEach(i => l.append(at[i] ? fill(document.createElement('span'), at[i]) : document.createElement('span')));
+      if (folds) {
+        l.insertAdjacentHTML('beforeend', PH_CHEV);
+        const step = tr.closest('.ph-step'), key = `row ${page.tab} ${step ? step.dataset.key : t} ${tr.cells[0].textContent.trim()} ${show[0] ? at[show[0]].textContent.trim() : ''}`;
+        row.open = phOpen.has(key);
+        row.addEventListener('toggle', (e) => { e.stopPropagation(); phToggle(key, row.open); });
+      }
+      row.append(l);
+      if (folds) row.append(more);
+      box.append(row);
+    });
+    const wrap = table.parentElement;
+    table.replaceWith(box);
+    if (wrap.style.overflowX) wrap.style.overflowX = 'visible';
+  });
 }
 function phonePlan(d) {
   const steps = phoneSteps(d), n = planCol(d.plan_table, 'slot').length;
@@ -5421,17 +5497,29 @@ function phonePlan(d) {
     const dn = phDay(s.start), head = dn !== day ? `<div class="ph-day">${esc(dn)}${phDateOf(dn)}</div>` : '';
     day = dn;
     const key = s.k ? `step ${s.start}` : 'step now';
-    return `${head}<details class="ph-step" ${phOpen.has(key) ? 'open' : ''} ontoggle="phToggle('${esc(key)}', this.open)"><summary><span class="bar" style="background:${s.color}"></span><span class="when num">${s.k ? esc(phTime(s.start)) : 'Now'}</span><span class="what">${esc(s.title)}<small>${esc(s.sub)}</small></span><span class="num" style="color:${s.cost < -0.005 ? 'var(--green)' : s.cost < 0.005 ? 'var(--dim)' : 'var(--ink)'}">${phGbp(s.cost)}</span>${PH_CHEV}</summary>${phoneSlots(s.rows)}</details>`;
+    return `${head}<details class="ph-step" data-key="${esc(key)}" ${phOpen.has(key) ? 'open' : ''} ontoggle="phToggle('${esc(key)}', this.open)"><summary><span class="bar" style="background:${s.color}"></span><span class="when num">${s.k ? esc(phTime(s.start)) : 'Now'}</span><span class="what">${esc(s.title)}<small>${esc(s.sub)}</small></span><span class="num" style="color:${s.cost < -0.005 ? 'var(--green)' : s.cost < 0.005 ? 'var(--dim)' : 'var(--ink)'}">${phGbp(s.cost)}</span>${PH_CHEV}</summary>${phoneSlots(s.rows, d)}</details>`;
   }).join('');
   return `<h1 class="ph-head">${phGbp(d.plan_cost_24h)} for the next ${Math.round(n / 2)} hours</h1>
-    ${d.plan_summary ? `<div class="ph-dim">${esc(d.plan_summary)}</div>` : ''}
+    <div class="ph-dim">${phoneBought(d)}</div>
     <div class="gl-segmented" style="margin:14px 0">${modes.map(([v, l]) => `<button class="gl-seg-btn${v === active ? ' active' : ''}" data-mode="${v}" onclick="setMode('${v}')">${l}</button>`).join('')}</div>
     <div class="ph-sec" style="padding-bottom:0">${phoneSocChart(d, 100)}</div>
     ${list}
-    <div style="border-bottom:1px solid var(--line);margin-bottom:18px">
-    ${phFold('table', 'Every half-hour, all figures', `<div class="gl-scroll">${renderPlanTable(d.plan_table, { cheapP: d.cheap_rate_p })}</div>`)}
-    ${phFold('legend', 'What the actions mean', actionLegendHtml())}
-    <button class="ph-link" onclick="downloadPlanCsv()">Download CSV</button></div>`;
+    <div style="margin-top:20px">${phFold('legend', 'What the actions mean', actionLegendHtml())}
+    ${phFold('risk', 'Compare Eco, Balanced and Max profit', renderRisk(d))}
+    <button class="ph-link" style="border-bottom:1px solid var(--line)" onclick="downloadPlanCsv()">Download CSV</button></div>`;
+}
+// The risk profiles against each other (both layouts).
+function renderRisk(d) {
+  return `<div class="gl-sub">What each risk profile's own morning plan predicted the day would cost, added up over the last ${d.profile_comparison_days ? Math.round(d.profile_comparison_days) + ' days' : '28 days'}. These are the plans' own forecasts, not what actually happened: only the profile you run gets a real outcome. Days before 21 October 2026 are left out (their plans used a load forecast about 3 times too high).</div>
+        ${renderProfileComparison(d.profile_comparison_totals, d.mode_active)}
+        <div class="gl-sub" style="margin-top:12px">Cycling protection: <b style="color:var(--ink)">${esc(d.battery_risk_profile)}</b>${d.battery_degradation_cost === null || d.battery_degradation_cost === undefined ? '' : `, needs at least ${(Number(d.battery_degradation_cost) * 100).toFixed(1)}p/kWh spread to self-consume from the battery`}${d.export_degradation_cost === null || d.export_degradation_cost === undefined ? '' : `, ${(Number(d.export_degradation_cost) * 100).toFixed(1)}p/kWh to export it`}. Set <code>battery_risk_profile</code> (eco / balanced / max_profit) in apps.yaml.</div>`;
+}
+// What the plan buys and what the sun brings, in one line.
+function phoneBought(d) {
+  const rows = planRowObjects(d.plan_table), sum = (f) => rows.reduce((a, r) => a + Math.max(0, f(r) || 0), 0);
+  const kwh = sum(r => Number(r.grid_kwh)), sold = sum(r => -Number(r.grid_kwh)), pv = sum(r => Number(r.pv_kwh)), cheap = sum(r => Number(r.import_p) <= (Number(d.cheap_rate_p) || 10) ? Number(r.grid_kwh) : 0);
+  return [kwh > 0.5 ? `Buys ${kwh.toFixed(0)} kWh, ${cheap >= kwh - 0.05 ? 'all' : `${Math.round(cheap / kwh * 100)}%`} at the cheap rate` : 'Buys almost nothing',
+    sold > 0.5 ? `sells ${sold.toFixed(0)} kWh` : '', `${pv.toFixed(0)} kWh of sun`].filter(Boolean).join(', ') + '.';
 }
 // The plan's day names as dates, DD-MM-YYYY: it never reaches a week ahead.
 function phDateOf(dayName) {
@@ -5617,13 +5705,11 @@ async function refresh() {
         ${d.plan_summary ? `<div class="gl-sub">${esc(d.plan_summary)}</div>` : ''}
         ${actionLegendHtml()}
         <div class="gl-scroll">${renderPlanTable(d.plan_table, { cheapP: d.cheap_rate_p })}</div>
-      </div>`}
+      </div>
       <div class="gl-wrap">
         <div class="gl-h">Risk profile comparison</div>
-        <div class="gl-sub">What each risk profile's own morning plan predicted the day would cost, added up over the last ${d.profile_comparison_days ? Math.round(d.profile_comparison_days) + ' days' : '28 days'}. These are the plans' own forecasts, not what actually happened: only the profile you run gets a real outcome. Days before 21 October 2026 are left out (their plans used a load forecast about 3 times too high).</div>
-        ${renderProfileComparison(d.profile_comparison_totals, d.mode_active)}
-        <div class="gl-sub" style="margin-top:12px">Cycling protection: <b style="color:var(--ink)">${esc(d.battery_risk_profile)}</b>${d.battery_degradation_cost === null || d.battery_degradation_cost === undefined ? '' : `, needs at least ${(Number(d.battery_degradation_cost) * 100).toFixed(1)}p/kWh spread to self-consume from the battery`}${d.export_degradation_cost === null || d.export_degradation_cost === undefined ? '' : `, ${(Number(d.export_degradation_cost) * 100).toFixed(1)}p/kWh to export it`}. Set <code>battery_risk_profile</code> (eco / balanced / max_profit) in apps.yaml.</div>
-      </div>
+        ${renderRisk(d)}
+      </div>`}
     </div>
     <div class="tab-page" data-tab="forecast">
       <div class="gl-wrap">
@@ -5735,6 +5821,7 @@ async function refresh() {
       </div>
     </div>
   `;
+  phoneTables(document.getElementById('app'));
   // The Circuits tab only makes sense once something's actually
   // detected - the nav button lives outside this template (it's part
   // of the static page shell, not re-rendered every refresh), so its

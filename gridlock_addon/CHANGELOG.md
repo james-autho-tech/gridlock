@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.103.0 - 2026-12-29
+
+### Phone
+- No page scrolls sideways: wide tables show the main figures on one line, tap a row for the rest
+- Plan: shorter summary, half-hours line up under each step, mode comparison folded away
+- Billing report: each bill is a card on a phone, print layout unchanged
+- Charts: last date label no longer cut off
+
 ## 3.102.0 - 2026-12-29
 
 ### Phone

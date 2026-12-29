@@ -153,6 +153,14 @@ padding:5px 10px;border:1px solid #333;border-radius:6px;background:#fff;color:#
 .bar button{background:#111;color:#fff} .note{font-size:11px;color:#555}
 @media print{.noprint{display:none} body{padding:0} h2{break-after:avoid} tr{break-inside:avoid}
 .period{break-before:page}}
+@media screen and (max-width:699px){body{padding:18px 16px;font-size:15px;overflow-wrap:anywhere}
+.meta{grid-template-columns:repeat(2,minmax(0,1fr))} table{font-size:13px} th,td{padding:7px 5px;overflow-wrap:break-word}
+.bar a,.bar button{font-size:14px;min-height:44px;padding:0 14px;display:inline-flex;align-items:center}
+.note{font-size:13px} .meta b{font-size:12px}
+table.wide tr:first-child{display:none} table.wide tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+border:1px solid #ccc;border-radius:6px;padding:10px 12px;margin-bottom:10px;gap:8px 14px}
+table.wide td{border:0;padding:0;text-align:left} table.wide td:first-child{grid-column:1/-1;font-weight:600;font-size:15px}
+table.wide td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:#555;font-weight:400}}
 """
 
 
@@ -171,7 +179,8 @@ def report_html(data, to=None):
     tariff = agreements[0] if agreements else {}
     credits = audit.get("credits") or {}
     q = f"&to={_e(to)}" if to else ""
-    out = [f"<!doctype html><html><head><meta charset=utf-8><title>Electricity billing audit "
+    out = ["<!doctype html><html lang=en><head><meta charset=utf-8>"
+           "<meta name=viewport content='width=device-width,initial-scale=1'><title>Electricity billing audit "
            f"{_e(audit.get('account_id'))}</title><style>{CSS}</style></head><body>"]
     title = (f"{_date(periods[0]['from'])} to {_date(periods[0]['to'])}" if to and len(periods) == 1
              else f"{len(periods)} bill{'s' if len(periods) != 1 else ''}, {_date(periods[-1]['from'])} to "
@@ -207,7 +216,7 @@ def report_html(data, to=None):
         out.append("<div class='claim none'><b>No discrepancies found</b> in the bills, credits and "
                    "standing charges checked below.</div>")
 
-    out.append("<h2>1. Charges against the meter</h2><table><tr><th>Period</th><th>Bill</th>"
+    out.append("<h2>1. Charges against the meter</h2><table class=wide><tr><th>Period</th><th>Bill</th>"
                "<th class=n>Billed kWh</th><th class=n>Smart meter kWh</th><th class=n>Difference</th>"
                "<th class=n>Billed usage</th><th class=n>Meter at tariff</th><th class=n>Usage difference</th><th class=n>Billed standing</th>"
                "<th class=n>Expected standing</th><th class=n>Total charged</th></tr>")
@@ -217,14 +226,14 @@ def report_html(data, to=None):
         kd = p.get("kwh_diff")
         out.append(
             f"<tr><td>{_date(p['from'])} to {_date(p['to'])}<br><span class=note>{p.get('days')} days, posted "
-            f"{_date(p.get('posted'))}</span></td><td>{_e(p.get('document_id'))}</td>"
-            f"<td class=n>{_num(p.get('billed_kwh'))}</td>"
-            f"<td class=n>{_num(p.get('meter_kwh'))}{cover}</td>"
-            f"<td class='n{' bad' if kd and kd > 1 else ''}'>{_signed(kd, '') if kd is not None else ''}</td>"
-            f"<td class=n>{_gbp(p.get('billed_usage'))}</td><td class=n>{_gbp(p.get('meter_cost'))}</td>"
-            f"<td class='n{' bad' if (p.get('usage_diff') or 0) > 1 else ''}'>{_signed(p.get('usage_diff'))}</td>"
-            f"<td class=n>{_gbp(p.get('billed_standing'))}</td><td class=n>{_gbp(p.get('expected_standing'))}</td>"
-            f"<td class=n><b>{_gbp(p.get('charged'))}</b></td></tr>")
+            f"{_date(p.get('posted'))}</span></td><td data-l='Bill'>{_e(p.get('document_id'))}</td>"
+            f"<td data-l='Billed kWh' class=n>{_num(p.get('billed_kwh'))}</td>"
+            f"<td data-l='Smart meter kWh' class=n>{_num(p.get('meter_kwh'))}{cover}</td>"
+            f"<td data-l='Difference, kWh' class='n{' bad' if kd and kd > 1 else ''}'>{_signed(kd, '') if kd is not None else ''}</td>"
+            f"<td data-l='Billed usage' class=n>{_gbp(p.get('billed_usage'))}</td><td data-l='Meter at tariff' class=n>{_gbp(p.get('meter_cost'))}</td>"
+            f"<td data-l='Usage difference' class='n{' bad' if (p.get('usage_diff') or 0) > 1 else ''}'>{_signed(p.get('usage_diff'))}</td>"
+            f"<td data-l='Billed standing' class=n>{_gbp(p.get('billed_standing'))}</td><td data-l='Expected standing' class=n>{_gbp(p.get('expected_standing'))}</td>"
+            f"<td data-l='Total charged' class=n><b>{_gbp(p.get('charged'))}</b></td></tr>")
     out.append("</table>")
     notes = []
     for p in periods:
